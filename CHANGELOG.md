@@ -6,6 +6,16 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — macOS: context breakdown that works, Clear Context, and chat reload
+
+- **macOS context:** the donut's breakdown came up empty — its list had no height inside
+  the popover and collapsed to nothing, though the server sent every segment. It now
+  lists each category with tokens and share, expandable to its parts. The donut is a
+  proper hover target; right-click it for Compact and Clear Context. Clear asks first.
+- **macOS reload:** a Reload button in the toolbar fetches only what changed (⌘R); its
+  menu, or ⇧⌘R, replays the whole chat from the server. Both are in the Chat menu, with
+  Compact and Clear Context. Reload Session List keeps its menu item but loses ⌘R.
+
 ### Added — My Day says when a row is waiting on someone else
 
 - **Android and Linux desktop:** a row you have already acted on (you wrote back, or the
