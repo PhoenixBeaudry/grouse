@@ -14,6 +14,18 @@ All notable changes to Grouse are recorded here. The format is based on
   assistant-state that marks such rows; an older server sends nothing and rows look as
   before.
 
+### Fixed
+
+- **A thread chat no longer gains another "Thread …: this chat is that area's own
+  conversation" block each time it is opened.** The note was looked up under a key its
+  own text never contained, so it was never found and was written again. Copies already
+  in a chat stay; no new ones are added.
+- **A thread chat's assistant knows when a row is waiting on someone else.** The row's
+  note now says "waiting on them since …", so it does not offer to redo what was done.
+- **Opening a chat on a cold start with nothing cached no longer fails** with "cwd must
+  be an absolute path". The chat's folder was looked up before the connection that could
+  answer; it now falls back to the folder the app is connecting with.
+
 ### Added — My Day shows work the assistant prepared
 
 - **Android and Linux desktop:** a My Day row can now carry prepared work from the

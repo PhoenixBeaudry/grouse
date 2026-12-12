@@ -1570,7 +1570,14 @@ impl Core {
     pub fn connect_resume(&self, config: ServerConfig, session_id: String) {
         *self.inner.active_peer_label.write() = None;
         self.reset_chat_state(Some(&session_id));
-        let cwd = self.resolve_cwd(&session_id);
+        // `resolve_cwd` falls back to the LAST connect's folder, and on a first connect
+        // there is none yet: with nothing cached for the chat it answered "", which goose
+        // refuses ("cwd must be an absolute path"), so the open failed outright. This
+        // connect's own folder is the same fallback, one call early.
+        let cwd = match self.resolve_cwd(&session_id) {
+            cwd if cwd.is_empty() => config.cwd.clone(),
+            cwd => cwd,
+        };
         let paint = self.plan_cache_paint(&session_id, false);
         let (suppress, merge) = (paint.suppress, paint.merge);
         // The cache is the rich item list (`docs/TRANSCRIPT_MODEL.md`), so a

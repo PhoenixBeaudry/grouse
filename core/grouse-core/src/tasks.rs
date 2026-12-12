@@ -472,7 +472,11 @@ fn header_note(label: &str, count: usize, shown: usize) -> ContextNote {
         String::new()
     };
     ContextNote {
-        key: format!("thread:{label}"),
+        // The relay writes a note only when the conversation does not already CONTAIN its
+        // key, so the key has to be words the note itself carries. It was
+        // `thread:{label}` until 2026-12-12, which the text below never says: every open
+        // of a thread added another copy of this header.
+        key: header_key(label),
         text: format!(
             "Thread {label}: this chat is that area's own conversation. {held}What it holds \
              follows, with the detail behind each row. Everything under the label — evidence, \
@@ -480,6 +484,12 @@ fn header_note(label: &str, count: usize, shown: usize) -> ContextNote {
              `state_item(<id>)` returns one row in full."
         ),
     }
+}
+
+/// The opening words of [`header_note`]'s text, which is what makes it recognisable as
+/// already written. Change the two together.
+fn header_key(label: &str) -> String {
+    format!("Thread {label}: this chat is that area's own conversation.")
 }
 
 /// One row as context: the title (the sentence My Day shows), the detail (what the title
@@ -529,6 +539,11 @@ fn row_note(row: &Value, kind: &str, id: &str, title: &str) -> String {
     }
     if !state.is_empty() {
         footer.push(state);
+    }
+    // An open row the user has already acted on: the chat's model has to know the next
+    // move is not his, or it offers to do again what was done.
+    if let Some(since) = row.as_object().and_then(waiting_since) {
+        footer.push(format!("waiting on them since {since}"));
     }
     let due = field("due_at");
     if !due.is_empty() {
@@ -1276,7 +1291,7 @@ mod tests {
         let notes = thread_notes(Some(open), None).remove("heike-1-1").unwrap_or_default();
         // A header naming the area and the tool that holds the rest, then one note per row.
         assert_eq!(notes.len(), 3);
-        assert_eq!(notes[0].key, "thread:heike-1-1");
+        assert!(notes[0].text.contains(&notes[0].key), "{}", notes[0].key);
         assert!(notes[0].text.contains("assistantstate__state_items(thread=\"heike-1-1\")"),
                 "{}", notes[0].text);
         // The title arrives WHOLE — no 110-char ellipsis, which is what removed "Schaible's".
@@ -1293,6 +1308,30 @@ mod tests {
         assert_eq!(notes[2].text.matches("Short").count(), 1, "{}", notes[2].text);
         // A row with no label cannot seed a thread.
         assert!(thread_notes(Some(r#"[{"id":"9","title":"unlabelled"}]"#), None).is_empty());
+    }
+
+    #[test]
+    fn every_note_carries_its_own_key_so_the_relay_can_see_it_was_written() {
+        // The relay's only guard against writing a note twice is a search of the
+        // conversation for the note's key. A key the text does not contain is a note
+        // that is written again on every open.
+        let open = r#"[
+            {"id":"itm_1","title":"A reply to Sam","thread":"a-one","kind":"commitment","state":"open"},
+            {"id":"itm_2","title":"Book the room","thread":"a-one","kind":"obligation","state":"open",
+             "meta":{"ball":"them","ball_since":"2026-12-12T17:32:02Z"}}]"#;
+        let notes = thread_notes(Some(open), None).remove("a-one").unwrap_or_default();
+        assert_eq!(notes.len(), 3);
+        for note in &notes {
+            assert!(note.text.contains(&note.key), "{:?} lacks its key {:?}", note.text, note.key);
+            // The relay searches the stored JSON, so the key must survive encoding too.
+            let stored = serde_json::to_string(&note.text).unwrap();
+            assert!(stored.contains(&note.key), "{stored} lacks {:?}", note.key);
+        }
+        assert!(notes[0].text.starts_with("Thread a-one:"));
+        // A row waiting on someone else says so to the chat's model, and one that is
+        // not does not.
+        assert!(!notes[1].text.contains("waiting on them"));
+        assert!(notes[2].text.contains("· open · waiting on them since 2026-12-12T17:32:02Z"));
     }
 
     #[test]
