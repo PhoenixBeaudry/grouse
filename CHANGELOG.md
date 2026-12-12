@@ -6,6 +6,14 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — My Day says when a row is waiting on someone else
+
+- **Android and Linux desktop:** a row you have already acted on (you wrote back, or the
+  assistant sent something for you) stays on My Day but now says "Waiting on them since
+  …" instead of looking like it still needs you. Their answer brings it back. Needs an
+  assistant-state that marks such rows; an older server sends nothing and rows look as
+  before.
+
 ### Added — My Day shows work the assistant prepared
 
 - **Android and Linux desktop:** a My Day row can now carry prepared work from the

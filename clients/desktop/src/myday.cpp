@@ -38,6 +38,9 @@ QVariantMap itemRow(const QJsonObject &o)
     m["firstSeen"] = str(o, "first_seen");
     m["lastSeen"] = str(o, "last_evidence");
     m["closedAt"] = str(o, "closed_at");
+    // Set when the user has made their move and the row is waiting on someone else
+    // (the core's projection of assistant-state's `meta.ball`). Still an open row.
+    m["waitingSince"] = str(o, "waiting_since");
     // An answerable decision (assistant-state `meta.decision`, lifted to a top-level
     // `decision` by the core's projection). Its OPTIONS are the row's actions: the
     // choice is the answer, so a card carrying one must not offer Done/Snooze/Not real.
@@ -298,6 +301,12 @@ QString metaLine(const QVariantMap &row, bool snoozed, const QDate &today,
         if (!wake.isEmpty())
             parts << wake;
     }
+    // Whose move it is outranks every date: an open row the user has already acted on
+    // must not read as one that needs them.
+    const QString waiting = stampLabel(row.value(QStringLiteral("waitingSince")).toString(),
+                                      QStringLiteral("waiting on them since"), now);
+    if (!waiting.isEmpty())
+        parts << waiting;
     // The timeline anchor goes first (after a wake time), so the stamps line up
     // down the list instead of trailing every row by a different amount.
     const QString added = stampLabel(row.value(QStringLiteral("firstSeen")).toString(),

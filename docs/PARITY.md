@@ -246,6 +246,7 @@ excluded = 33
 | `ui.orphan-chat-fallback` | yes: Drawer.kt#val orphanChats | yes: src/sessionlistmodel.cpp#groups.take(key) |
 | `ui.my-day-decision` | yes: MyDayScreen.kt#decision.state == "open" | yes: ui/MyDayPage.qml#Mgr.answerDecision |
 | `ui.my-day-prepared` | yes: MyDayScreen.kt#fun PreparedBlock | yes: ui/MyDayPage.qml#Mgr.decidePrepared |
+| `ui.my-day-waiting` | yes: MyDayScreen.kt#fun waitingLabel | yes: src/myday.cpp#waiting on them since |
 | `ui.ca-cert` | yes: ConnectScreens.kt#cm.store.caCertPem | yes: ui/SettingsDialog.qml#caCertDialog |
 | `ui.drawer-search` | yes: Drawer.kt#fun DrawerSearchField | yes: ui/main.qml#Mgr.sessionsModel.setFilter |
 | `ui.vision-warning` | yes: ChatScreen.kt#showVisionWarn = true | yes: ui/ChatPage.qml#visionWarnDialog.open() |

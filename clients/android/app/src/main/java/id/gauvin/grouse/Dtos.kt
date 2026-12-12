@@ -139,6 +139,9 @@ data class TaskItem(
     /** A drafted reply, the steps or the options the assistant left on this row
      *  (`Prepared.kt`); null when there is nothing prepared. */
     val prepared: Prepared? = null,
+    /** When the user made their move and this row began waiting on someone else (ISO
+     *  instant, UTC); blank while the next move is the user's. The row is still open. */
+    val waitingSince: String = "",
 )
 
 /** Work the assistant handed over — assistant-state's `task` row, not an item.

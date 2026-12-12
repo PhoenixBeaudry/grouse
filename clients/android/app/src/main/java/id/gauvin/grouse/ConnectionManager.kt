@@ -2619,6 +2619,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 decision = decisionFrom(o["decision"] ?: (o["meta"] as? JsonObject)?.get("decision")),
                 // The core's projection of `meta.prepared`, already cut to what a card draws.
                 prepared = preparedFrom(o["prepared"]),
+                // The core's projection of `meta.ball` / `meta.ball_since`.
+                waitingSince = o["waiting_since"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             )
         }
     }

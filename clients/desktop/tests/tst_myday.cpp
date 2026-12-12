@@ -347,6 +347,19 @@ void TestMyDay::metaLine_dropsEmptySegments()
     stamped["snoozeUntil"] = QStringLiteral("2026-10-30T18:00:00Z");
     QCOMPARE(MyDay::metaLine(stamped, true, today, now),
              QStringLiteral("wakes in 6h · added yesterday · Chami billing · due in 7d · waiting_on"));
+
+    // A row the user has acted on says so before anything else on the line.
+    QVariantMap acted = plain;
+    acted["firstSeen"] = QStringLiteral("2026-10-28T18:00:00Z");
+    acted["waitingSince"] = QStringLiteral("2026-10-29T18:00:00Z");
+    QVERIFY(MyDay::metaLine(acted, false, today, now)
+                .startsWith(QStringLiteral("waiting on them since yesterday · added ")));
+    const MyDay::Lists lists = MyDay::parse(QStringLiteral(
+        R"({"open": [{"id": "itm_w", "title": "t", "waiting_since": "2026-10-29T18:00:00Z"},
+                     {"id": "itm_n", "title": "t"}], "done": []})"));
+    QCOMPARE(lists.open.at(0).toMap().value("waitingSince").toString(),
+             QStringLiteral("2026-10-29T18:00:00Z"));
+    QCOMPARE(lists.open.at(1).toMap().value("waitingSince").toString(), QString());
 }
 
 QTEST_MAIN(TestMyDay)

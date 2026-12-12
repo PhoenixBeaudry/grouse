@@ -506,6 +506,14 @@ internal fun TaskItem.doneStampMs(): Long =
  *  weekday for this week, and the date for anything older. The clock and the zone are
  *  ARGUMENTS so the branches are testable — a label function that reads `Instant.now()`
  *  internally can only be tested against the day it was written. */
+/** "Waiting on them since 10:32" for a row the user has already acted on; blank otherwise.
+ *  Same three ages as [stampLabel]: the clock today, the weekday this week, then the date. */
+internal fun waitingLabel(
+    iso: String,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String = stampLabel(iso, prefix = "Waiting on them since", now = now, zone = zone)
+
 internal fun stampLabel(
     iso: String,
     prefix: String = "added",
@@ -664,6 +672,13 @@ internal fun TaskRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            // Its own line, in colour: the row is open but the next move is not the user's,
+            // and that has to be readable without opening it.
+            val waiting = waitingLabel(t.waitingSince)
+            if (waiting.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(waiting, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
             }
             if (meta.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))

@@ -730,6 +730,7 @@ fn slim(items: &mut Value) {
             .and_then(|m| m.get("decision"))
             .cloned();
         let prepared = prepared_card(map);
+        let waiting_since = waiting_since(map);
         map.retain(|k, _| KEPT_FIELDS.contains(&k.as_str()) || k == "thread");
         if let Some(decision) = decision {
             map.insert("decision".into(), decision);
@@ -737,8 +738,24 @@ fn slim(items: &mut Value) {
         if let Some(prepared) = prepared {
             map.insert("prepared".into(), prepared);
         }
+        if let Some(since) = waiting_since {
+            map.insert("waiting_since".into(), Value::String(since));
+        }
         normalise_thread(map);
     }
+}
+
+/// When the user made their move on a row and it began waiting on someone else
+/// (`meta.ball == "them"`, `meta.ball_since`, written by assistant-state when a chat
+/// reports an action or its nightly pass finds the mail). The row is still open, so
+/// without this it reaches the client looking exactly like one that needs the user.
+fn waiting_since(row: &serde_json::Map<String, Value>) -> Option<String> {
+    let meta = row.get("meta")?;
+    if meta.get("ball").and_then(Value::as_str) != Some("them") {
+        return None;
+    }
+    let since = meta.get("ball_since").and_then(Value::as_str)?.trim();
+    (!since.is_empty()).then(|| since.to_string())
 }
 
 /// The fields of `meta.prepared` a card draws, and nothing else in it.
@@ -1123,6 +1140,29 @@ mod tests {
         assert!(card.get("basis").is_none());
         assert!(card.get("provenance").is_none());
         assert!(got["open"][0].get("meta").is_none());
+    }
+
+    #[test]
+    fn a_row_waiting_on_someone_else_says_since_when() {
+        // assistant-state marks a row the user has acted on with `meta.ball = "them"`.
+        // It is still open, so the stamp has to survive the projection that drops
+        // `meta`, or the client draws it as a row that needs the user.
+        let raw = r#"[
+            {"id":"itm_w","title":"t","meta":{"ball":"them","ball_since":"2026-12-12T17:32:02Z"}},
+            {"id":"itm_m","title":"t","meta":{"ball_since":"2026-12-12T17:32:02Z"}},
+            {"id":"itm_e","title":"t","meta":{"ball":"them","ball_since":" "}},
+            {"id":"itm_n","title":"t"}]"#;
+        let got: Value = serde_json::from_str(&envelope(
+            Ok(raw.to_string()),
+            Ok("[]".to_string()),
+            Ok("[]".to_string()),
+        ))
+        .unwrap();
+        assert_eq!(got["open"][0]["waiting_since"], "2026-12-12T17:32:02Z");
+        assert!(got["open"][0].get("meta").is_none());
+        for i in 1..4 {
+            assert!(got["open"][i].get("waiting_since").is_none(), "row {i}");
+        }
     }
 
     #[test]
