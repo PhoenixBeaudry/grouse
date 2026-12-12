@@ -230,7 +230,7 @@ bool CoreBridge::resolve()
     // symbols, and changes both respond_* signatures to take a request id.
     // ABI 21 adds four config-editor intents (read-all, read/upsert/remove with
     // a secret flag); the on_config_value listener slot is unchanged.
-    static constexpr unsigned kExpectedAbiVersion = 26;
+    static constexpr unsigned kExpectedAbiVersion = 27;
     if (!a.grouse_abi_version) {
         qWarning() << "CoreBridge: core library predates the ABI version symbol; refusing it";
         return false;

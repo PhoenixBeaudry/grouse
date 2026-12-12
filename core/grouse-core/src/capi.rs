@@ -124,7 +124,14 @@ use crate::{
 /// COORDINATOR: bump `kExpectedAbiVersion` to 26 and add the trailing field to
 /// `GrouseCoreListener` in `clients/desktop/src/corebridge.h` (no new symbol: the
 /// request half, `grouse_unstable_providers_list_for`, already exists).
-pub const GROUSE_ABI_VERSION: u32 = 26;
+///
+/// 27: `grouse_prepared_decide` — what the user did with a row's prepared work (the
+/// drafted reply, steps or options assistant-state leaves in `meta.prepared`), quoting
+/// the hash of the text the card showed. No listener slot changed: the work itself
+/// rides in the existing `on_tasks` payload as a row's `prepared` object.
+/// COORDINATOR: bump `kExpectedAbiVersion` in `clients/desktop/src/corebridge.cpp`
+/// to 27 with the declaration.
+pub const GROUSE_ABI_VERSION: u32 = 27;
 
 /// The C ABI version this library implements (see [`GROUSE_ABI_VERSION`]).
 #[no_mangle]
