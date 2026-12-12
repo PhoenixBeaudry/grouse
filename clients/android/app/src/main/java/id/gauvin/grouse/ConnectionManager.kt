@@ -2490,6 +2490,13 @@ class ConnectionManager private constructor(context: Context) {
         io { core.taskReact(id, reaction) }
     }
 
+    /** What the user did with a row's prepared work: `used` (it was copied) or
+     *  `dismissed`. [hash] is the hash of the text the card showed; the server refuses a
+     *  verdict on any other version. The row itself stays open either way. */
+    fun decidePrepared(id: String, hash: String, verdict: String) {
+        io { core.preparedDecide(id, hash, verdict) }
+    }
+
     /** One tap on a decision card: the choice goes to assistant-state, which closes
      *  the question and records WHICH option was taken. My Day refreshes when the core
      *  emits the new board. */
@@ -2610,6 +2617,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 // `decision` is the core's projection of `meta.decision`; the meta
                 // lookup is the pre-projection fallback.
                 decision = decisionFrom(o["decision"] ?: (o["meta"] as? JsonObject)?.get("decision")),
+                // The core's projection of `meta.prepared`, already cut to what a card draws.
+                prepared = preparedFrom(o["prepared"]),
             )
         }
     }

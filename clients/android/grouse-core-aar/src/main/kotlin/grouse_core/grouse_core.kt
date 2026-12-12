@@ -1111,6 +1111,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_open_thread(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_prepared_decide(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_core_ready(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_refresh_session(
@@ -1489,6 +1491,8 @@ internal object UniffiLib {
     external fun uniffi_grouse_core_fn_method_core_open_session_inner(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`forceReplay`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_open_thread(`ptr`: Long,`label`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_prepared_decide(`ptr`: Long,`id`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`verdict`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1921,6 +1925,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_open_thread() and 0xFFFF) != 16797) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_prepared_decide() and 0xFFFF) != 4108) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_ready() and 0xFFFF) != 64347) {
@@ -3158,6 +3165,16 @@ public interface CoreInterface {
     fun `openThread`(`label`: kotlin.String)
     
     /**
+     * What Colin did with a row's prepared work (a drafted reply, the steps, the
+     * options): `used` or `dismissed`.
+     *
+     * `content` is the `hash` the card was drawn with. assistant-state refuses a
+     * verdict on any other version of the text, and the row itself stays open:
+     * using a draft is not the same as the thing being done.
+     */
+    fun `preparedDecide`(`id`: kotlin.String, `content`: kotlin.String, `verdict`: kotlin.String)
+    
+    /**
      * `ready` ⇔ an open session id exists (CONTRACT §4).
      */
     fun `ready`(): kotlin.Boolean
@@ -4277,6 +4294,29 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         it,
         
         FfiConverterString.lower(`label`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * What Colin did with a row's prepared work (a drafted reply, the steps, the
+     * options): `used` or `dismissed`.
+     *
+     * `content` is the `hash` the card was drawn with. assistant-state refuses a
+     * verdict on any other version of the text, and the row itself stays open:
+     * using a draft is not the same as the thing being done.
+     */override fun `preparedDecide`(`id`: kotlin.String, `content`: kotlin.String, `verdict`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_prepared_decide(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`content`),
+        FfiConverterString.lower(`verdict`),_status)
 }
     }
     

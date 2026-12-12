@@ -64,6 +64,26 @@ QVariantMap itemRow(const QJsonObject &o)
             };
         }
     }
+    // Prepared work (assistant-state `meta.prepared`, lifted to a top-level `prepared`
+    // and cut to what a card draws by the core's projection): a drafted reply, the
+    // steps, or the options. A verdict quotes `hash`, so a row with no text or no
+    // hash draws no block at all.
+    if (o.contains(QLatin1String("prepared"))) {
+        const QJsonObject p = o.value(QLatin1String("prepared")).toObject();
+        const QString body = p.value(QLatin1String("body")).toString();
+        const QString hash = p.value(QLatin1String("hash")).toString();
+        if (!body.isEmpty() && !hash.isEmpty()) {
+            m["prepared"] = QVariantMap{
+                {"kind", p.value(QLatin1String("kind")).toString()},
+                {"title", p.value(QLatin1String("title")).toString()},
+                {"body", body},
+                {"hash", hash},
+                {"state", p.value(QLatin1String("state")).toString(QLatin1String("ready"))},
+                {"stale", p.value(QLatin1String("stale")).toBool()},
+                {"oddRequest", p.value(QLatin1String("odd_request")).toBool()},
+            };
+        }
+    }
     return m;
 }
 

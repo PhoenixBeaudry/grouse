@@ -124,7 +124,14 @@ use crate::{
 /// COORDINATOR: bump `kExpectedAbiVersion` to 26 and add the trailing field to
 /// `GrouseCoreListener` in `clients/desktop/src/corebridge.h` (no new symbol: the
 /// request half, `grouse_unstable_providers_list_for`, already exists).
-pub const GROUSE_ABI_VERSION: u32 = 26;
+///
+/// 27: `grouse_prepared_decide` — what the user did with a row's prepared work (the
+/// drafted reply, steps or options assistant-state leaves in `meta.prepared`), quoting
+/// the hash of the text the card showed. No listener slot changed: the work itself
+/// rides in the existing `on_tasks` payload as a row's `prepared` object.
+/// COORDINATOR: bump `kExpectedAbiVersion` in `clients/desktop/src/corebridge.cpp`
+/// to 27 with the declaration.
+pub const GROUSE_ABI_VERSION: u32 = 27;
 
 /// The C ABI version this library implements (see [`GROUSE_ABI_VERSION`]).
 #[no_mangle]
@@ -1263,6 +1270,27 @@ pub extern "C" fn grouse_decision_answer(h: *mut c_void, id: *const c_char, opti
         handle(h)
             .core
             .decision_answer(id.to_string(), option.to_string())
+    }))
+    .ok();
+}
+
+/// What the user did with a row's prepared work: `verdict` is `used` or
+/// `dismissed`, `content` the hash the card was drawn with.
+#[no_mangle]
+pub extern "C" fn grouse_prepared_decide(
+    h: *mut c_void,
+    id: *const c_char,
+    content: *const c_char,
+    verdict: *const c_char,
+) {
+    let (id, content, verdict) = unsafe { (c_param(id), c_param(content), c_param(verdict)) };
+    let (Some(id), Some(content), Some(verdict)) = (id, content, verdict) else {
+        return;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        handle(h)
+            .core
+            .prepared_decide(id.to_string(), content.to_string(), verdict.to_string())
     }))
     .ok();
 }

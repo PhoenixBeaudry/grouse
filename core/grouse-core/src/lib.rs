@@ -3131,6 +3131,23 @@ impl Core {
         });
     }
 
+    /// What Colin did with a row's prepared work (a drafted reply, the steps, the
+    /// options): `used` or `dismissed`.
+    ///
+    /// `content` is the `hash` the card was drawn with. assistant-state refuses a
+    /// verdict on any other version of the text, and the row itself stays open:
+    /// using a draft is not the same as the thing being done.
+    pub fn prepared_decide(&self, id: String, content: String, verdict: String) {
+        if !self.assistant_wanted() {
+            return;
+        }
+        let this = self.clone();
+        crate::roam::runtime().spawn(async move {
+            this.task_action(|wire| crate::tasks::prepared_params(wire, &id, &content, &verdict))
+                .await;
+        });
+    }
+
     /// One tap on a decision card: which option Colin chose.
     ///
     /// The answer is recorded in assistant-state (the question is an item, and it

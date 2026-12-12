@@ -22,6 +22,7 @@ private slots:
     void dropsRowsWithoutAnId();
     void artifactsArePathsAndBareStrings();
     void theThreadMapComesFromTheEnvelope();
+    void preparedWorkNeedsItsTextAndItsHash();
 
     // ---- due dates -------------------------------------------------------
     void dueLabel_countsForwardFromToday();
@@ -118,6 +119,31 @@ void TestMyDay::artifactsArePathsAndBareStrings()
     const QStringList paths = l.handed.at(0).toMap().value("artifacts").toStringList();
     QCOMPARE(paths, QStringList({QStringLiteral("/workspace/deck.pdf"),
                                  QStringLiteral("/workspace/model.xlsx")}));
+}
+
+void TestMyDay::preparedWorkNeedsItsTextAndItsHash()
+{
+    // A verdict (Copy, Dismiss) quotes the hash of the text shown, so a row missing
+    // either draws no block.
+    const auto lists = MyDay::parse(QStringLiteral(R"({"open": [
+      {"id": "itm_a", "title": "Sam asked for the numbers",
+       "prepared": {"kind": "reply", "title": "A reply to Sam", "body": "Hi Sam",
+                    "hash": "abc123", "state": "used", "stale": true, "odd_request": true}},
+      {"id": "itm_b", "title": "no hash", "prepared": {"kind": "reply", "body": "x"}},
+      {"id": "itm_c", "title": "no body", "prepared": {"kind": "reply", "hash": "h"}},
+      {"id": "itm_d", "title": "nothing prepared"}
+    ]})"));
+    QCOMPARE(lists.open.size(), 4);
+    const QVariantMap p = lists.open.at(0).toMap().value("prepared").toMap();
+    QCOMPARE(p.value("kind").toString(), QStringLiteral("reply"));
+    QCOMPARE(p.value("title").toString(), QStringLiteral("A reply to Sam"));
+    QCOMPARE(p.value("body").toString(), QStringLiteral("Hi Sam"));
+    QCOMPARE(p.value("hash").toString(), QStringLiteral("abc123"));
+    QCOMPARE(p.value("state").toString(), QStringLiteral("used"));
+    QVERIFY(p.value("stale").toBool());
+    QVERIFY(p.value("oddRequest").toBool());
+    for (int i = 1; i < 4; ++i)
+        QVERIFY(!lists.open.at(i).toMap().contains("prepared"));
 }
 
 void TestMyDay::theThreadMapComesFromTheEnvelope()

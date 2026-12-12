@@ -272,6 +272,19 @@ pub(crate) fn answer_params(wire: &str, id: &str, option: &str) -> Value {
     )
 }
 
+/// What Colin did with a row's prepared work: `used` or `dismissed`.
+///
+/// `content` is the hash of the exact text the card showed. The server refuses a
+/// verdict on any other version, so a tap on a card drawn before the work was
+/// rewritten cannot approve text he never saw.
+pub(crate) fn prepared_params(wire: &str, id: &str, content: &str, verdict: &str) -> Value {
+    tool_params(
+        wire,
+        "state_prepared",
+        json!({ "id": id, "content": content, "verdict": verdict }),
+    )
+}
+
 pub(crate) fn react_params(wire: &str, id: &str, reaction: &str) -> Value {
     tool_params(
         wire,
@@ -716,12 +729,62 @@ fn slim(items: &mut Value) {
             .get("meta")
             .and_then(|m| m.get("decision"))
             .cloned();
+        let prepared = prepared_card(map);
         map.retain(|k, _| KEPT_FIELDS.contains(&k.as_str()) || k == "thread");
         if let Some(decision) = decision {
             map.insert("decision".into(), decision);
         }
+        if let Some(prepared) = prepared {
+            map.insert("prepared".into(), prepared);
+        }
         normalise_thread(map);
     }
+}
+
+/// The fields of `meta.prepared` a card draws, and nothing else in it.
+const PREPARED_FIELDS: [&str; 8] = [
+    "id",
+    "kind",
+    "title",
+    "body",
+    "hash",
+    "state",
+    "made_at",
+    "odd_request",
+];
+
+/// Prepared work (`meta.prepared`, written by `state_prepare`): the reply, steps or
+/// options the assistant left on a row. Lifted out for the same reason a decision
+/// is: it is inside `meta`, and `meta` is dropped.
+///
+/// A card is only worth drawing for text he can still use, so this returns `None`
+/// unless the work has a body and the hash a verdict must quote, and it is `ready`
+/// or `used` (a dismissed draft is gone). `stale` is computed here: the server
+/// stores what the work was written from (`basis.last_evidence`), and the row has
+/// had news since when its own `last_evidence` is later. ISO-8601 UTC stamps in
+/// one format order as strings.
+fn prepared_card(row: &serde_json::Map<String, Value>) -> Option<Value> {
+    let prepared = row.get("meta")?.get("prepared")?.as_object()?;
+    let text = |key: &str| prepared.get(key).and_then(Value::as_str).unwrap_or("");
+    if text("hash").is_empty() || text("body").is_empty() {
+        return None;
+    }
+    if !matches!(text("state"), "ready" | "used") {
+        return None;
+    }
+    let written_from = prepared
+        .get("basis")
+        .and_then(|b| b.get("last_evidence"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let latest = row.get("last_evidence").and_then(Value::as_str).unwrap_or("");
+    let mut card: serde_json::Map<String, Value> = prepared
+        .iter()
+        .filter(|(k, _)| PREPARED_FIELDS.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    card.insert("stale".into(), Value::Bool(latest > written_from));
+    Some(Value::Object(card))
 }
 
 /// `thread` is a LABEL on the server since schema v3 (2026-10-29): one nullable
@@ -1031,6 +1094,71 @@ mod tests {
         assert_eq!(row["decision"]["options"][1]["label"], "Right");
         assert_eq!(row["decision"]["options"][1]["effect"], "go right");
         assert!(row.get("meta").is_none());
+    }
+
+    #[test]
+    fn prepared_work_is_lifted_out_of_meta_with_only_what_a_card_draws() {
+        // `state_prepare` leaves a drafted reply in `meta.prepared`. The card needs
+        // its text and the hash a verdict must quote; `basis` and `provenance` are
+        // the server's bookkeeping and stay behind.
+        let raw = r#"[{"id":"itm_p","kind":"question","state":"open","title":"Sam asked for the numbers",
+            "last_evidence":"2026-12-01T10:00:00Z",
+            "meta":{"prepared":{"id":"prp_1","kind":"reply","title":"A reply to Sam",
+              "body":"Hi Sam,\n\nThe number is [which one?].","hash":"abc123","state":"ready",
+              "made_at":"2026-12-02T05:00:00Z","odd_request":false,"provenance":"model-written",
+              "basis":{"last_evidence":"2026-12-01T10:00:00Z","events":["e1"]}}}}]"#;
+        let got: Value = serde_json::from_str(&envelope(
+            Ok(raw.to_string()),
+            Ok("[]".to_string()),
+            Ok("[]".to_string()),
+        ))
+        .unwrap();
+        let card = &got["open"][0]["prepared"];
+        assert_eq!(card["kind"], "reply");
+        assert_eq!(card["title"], "A reply to Sam");
+        assert_eq!(card["hash"], "abc123");
+        assert_eq!(card["state"], "ready");
+        assert_eq!(card["stale"], false);
+        assert!(card["body"].as_str().unwrap().contains("[which one?]"));
+        assert!(card.get("basis").is_none());
+        assert!(card.get("provenance").is_none());
+        assert!(got["open"][0].get("meta").is_none());
+    }
+
+    #[test]
+    fn prepared_work_is_stale_once_the_row_has_news_and_absent_once_dismissed() {
+        let row = |state: &str, latest: &str| {
+            format!(
+                r#"[{{"id":"itm_p","title":"t","last_evidence":"{latest}",
+                "meta":{{"prepared":{{"kind":"steps","title":"How","body":"1. Go.","hash":"h",
+                "state":"{state}","basis":{{"last_evidence":"2026-12-01T10:00:00Z"}}}}}}}}]"#
+            )
+        };
+        let shown = |raw: String| -> Value {
+            let got: Value = serde_json::from_str(&envelope(
+                Ok(raw),
+                Ok("[]".to_string()),
+                Ok("[]".to_string()),
+            ))
+            .unwrap();
+            got["open"][0]["prepared"].clone()
+        };
+        assert_eq!(shown(row("ready", "2026-12-03T08:00:00Z"))["stale"], true);
+        assert_eq!(shown(row("used", "2026-12-01T10:00:00Z"))["stale"], false);
+        assert!(shown(row("dismissed", "2026-12-01T10:00:00Z")).is_null());
+        // No hash, no card: a verdict could not be bound to the text.
+        let no_hash = r#"[{"id":"i","title":"t","meta":{"prepared":{"kind":"reply",
+            "title":"x","body":"y","state":"ready"}}}]"#;
+        assert!(shown(no_hash.to_string()).is_null());
+    }
+
+    #[test]
+    fn a_verdict_on_prepared_work_quotes_the_hash_that_was_shown() {
+        let p = prepared_params("s", "itm_p", "abc123", "used");
+        assert_eq!(p["name"], "assistantstate__state_prepared");
+        assert_eq!(p["arguments"]["id"], "itm_p");
+        assert_eq!(p["arguments"]["content"], "abc123");
+        assert_eq!(p["arguments"]["verdict"], "used");
     }
 
     #[test]

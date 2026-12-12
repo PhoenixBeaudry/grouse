@@ -136,6 +136,9 @@ data class TaskItem(
     /** The question's options, when this row IS a decision; null for every
      *  ordinary loop. */
     val decision: Decision? = null,
+    /** A drafted reply, the steps or the options the assistant left on this row
+     *  (`Prepared.kt`); null when there is nothing prepared. */
+    val prepared: Prepared? = null,
 )
 
 /** Work the assistant handed over — assistant-state's `task` row, not an item.
