@@ -2130,6 +2130,21 @@ void Manager::answerDecision(const QString &id, const QString &option)
     });
 }
 
+void Manager::decidePrepared(const QString &id, const QString &hash, const QString &verdict)
+{
+    if (!m_bridge || !m_bridge->isAvailable() || !m_bridge->api().grouse_prepared_decide
+        || id.isEmpty() || hash.isEmpty() || verdict.isEmpty())
+        return;
+    const QByteArray i = id.toUtf8();
+    const QByteArray c = hash.toUtf8();
+    const QByteArray v = verdict.toUtf8();
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    runOnCore([api, h, i, c, v] {
+        api.grouse_prepared_decide(h, i.constData(), c.constData(), v.constData());
+    });
+}
+
 void Manager::coreOnFile(const QString &json)
 {
     m_transcript.applyFile(json);

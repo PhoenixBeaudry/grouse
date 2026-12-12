@@ -729,6 +729,11 @@ public:
     /** Answer a decision card: the option IS the action (assistant-state `state_answer`),
      *  so this is how a question on My Day closes — the core refreshes the board. */
     Q_INVOKABLE void answerDecision(const QString &id, const QString &option);
+    /** What the user did with a row's prepared work: `used` or `dismissed`, quoting the
+     *  hash of the text the card showed (assistant-state `state_prepared`). The row
+     *  stays open; the core refreshes the board. */
+    Q_INVOKABLE void decidePrepared(const QString &id, const QString &hash,
+                                    const QString &verdict);
     /** Whether the user has already confirmed images are OK for this model (the
      *  vision pre-check is a name guess; this is the remembered human answer). */
     Q_INVOKABLE bool visionOk(const QString &model) const { return m_settings.visionOk(model); }

@@ -1267,6 +1267,27 @@ pub extern "C" fn grouse_decision_answer(h: *mut c_void, id: *const c_char, opti
     .ok();
 }
 
+/// What the user did with a row's prepared work: `verdict` is `used` or
+/// `dismissed`, `content` the hash the card was drawn with.
+#[no_mangle]
+pub extern "C" fn grouse_prepared_decide(
+    h: *mut c_void,
+    id: *const c_char,
+    content: *const c_char,
+    verdict: *const c_char,
+) {
+    let (id, content, verdict) = unsafe { (c_param(id), c_param(content), c_param(verdict)) };
+    let (Some(id), Some(content), Some(verdict)) = (id, content, verdict) else {
+        return;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        handle(h)
+            .core
+            .prepared_decide(id.to_string(), content.to_string(), verdict.to_string())
+    }))
+    .ok();
+}
+
 #[no_mangle]
 pub extern "C" fn grouse_task_react(h: *mut c_void, id: *const c_char, reaction: *const c_char) {
     let (id, reaction) = unsafe { (c_param(id), c_param(reaction)) };

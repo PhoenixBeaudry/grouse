@@ -6,6 +6,20 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — My Day shows work the assistant prepared
+
+- **Android and Linux desktop:** a My Day row can now carry prepared work from the
+  server's assistant: a reply drafted for you, the steps to get the thing done, or the
+  choices with what each costs. It shows as a block on the row, four lines until you
+  expand it. **Copy** puts the text on the clipboard and records it as used; **Dismiss**
+  removes it. Nothing is sent from here. The block is dimmed and says so when the row
+  has had news since the text was written, and warns when the mail it was written from
+  asked for something other than an answer.
+- **Core:** `prepared_decide` (C ABI `grouse_prepared_decide`) records the verdict
+  against the hash of the text the card showed, so a tap on a card drawn before the text
+  was rewritten is refused by the server. Needs an assistant-state with `state_prepared`;
+  an older server simply sends no prepared work.
+
 ### Added — a mark on chats with a turn still running
 
 - **Android and macOS:** a chat whose turn is still running while you look at another

@@ -333,6 +333,13 @@ Kirigami.Page {
                                         && card.row.decision !== null
                                         && card.row.decision.options !== undefined
                                         ? card.row.decision : null
+        /// Work the assistant left on the row (a drafted reply, the steps, the
+        /// options), or null (see src/myday.cpp itemRow).
+        readonly property var prepared: card.row.prepared !== undefined
+                                        && card.row.prepared !== null
+                                        && card.row.prepared.hash !== undefined
+                                        ? card.row.prepared : null
+        property bool preparedExpanded: false
         Layout.fillWidth: true
         implicitHeight: cardCol.implicitHeight + Theme.spacing.s2
         radius: Theme.radius.md
@@ -385,6 +392,97 @@ Kirigami.Page {
                 color: Kirigami.Theme.disabledTextColor
                 font.pixelSize: Math.max(10, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.8))
                 renderType: Text.NativeRendering
+            }
+            // PREPARED WORK: the text he would otherwise have to write. Four lines
+            // until expanded, because a card list is scanned and a draft is read.
+            // Copy puts it on the clipboard and records it as used; nothing here
+            // sends it. Dismiss takes it away for good.
+            Rectangle {
+                objectName: "myDayPrepared"
+                visible: card.prepared !== null
+                Layout.fillWidth: true
+                implicitHeight: preparedCol.implicitHeight + Theme.spacing.s2
+                radius: Theme.radius.md
+                color: Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g,
+                               Kirigami.Theme.highlightColor.b,
+                               card.prepared && card.prepared.stale ? 0.05 : 0.12)
+                ColumnLayout {
+                    id: preparedCol
+                    anchors.fill: parent
+                    anchors.margins: Theme.spacing.s1
+                    spacing: Theme.spacing.half
+                    Controls.Label {
+                        text: {
+                            if (!card.prepared) return ""
+                            var parts = [card.prepared.kind === "reply" ? qsTr("Draft reply")
+                                         : card.prepared.kind === "steps" ? qsTr("Steps")
+                                         : card.prepared.kind === "options" ? qsTr("Options")
+                                         : qsTr("Prepared")]
+                            if (card.prepared.state === "used") parts.push(qsTr("copied"))
+                            if (card.prepared.stale) parts.push(qsTr("written before the latest news"))
+                            return parts.join(" · ")
+                        }
+                        color: Kirigami.Theme.highlightColor
+                        font.pixelSize: Math.max(10, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.8))
+                        renderType: Text.NativeRendering
+                    }
+                    Controls.Label {
+                        visible: text.length > 0
+                        text: card.prepared ? (card.prepared.title || "") : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.weight: Font.Medium
+                        Layout.fillWidth: true
+                        renderType: Text.NativeRendering
+                    }
+                    Controls.Label {
+                        visible: card.prepared !== null && card.prepared.oddRequest === true
+                        text: qsTr("The mail asked for something other than an answer. Read it before you use this.")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Kirigami.Theme.negativeTextColor
+                        font.pixelSize: Math.max(10, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.8))
+                        Layout.fillWidth: true
+                        renderType: Text.NativeRendering
+                    }
+                    Controls.Label {
+                        objectName: "myDayPreparedBody"
+                        text: card.prepared ? (card.prepared.body || "") : ""
+                        // PlainText: this is model-written from other people's mail.
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        maximumLineCount: card.preparedExpanded ? 1000 : 4
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                        renderType: Text.NativeRendering
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignRight
+                        spacing: Theme.spacing.half
+                        Controls.Button {
+                            text: card.preparedExpanded ? qsTr("Show less") : qsTr("Show all")
+                            flat: true
+                            onClicked: card.preparedExpanded = !card.preparedExpanded
+                        }
+                        Controls.Button {
+                            objectName: "myDayPreparedCopy"
+                            text: qsTr("Copy")
+                            flat: true
+                            onClicked: {
+                                Mgr.copyToClipboard(card.prepared.body)
+                                Mgr.decidePrepared(card.row.id, card.prepared.hash, "used")
+                            }
+                        }
+                        Controls.Button {
+                            objectName: "myDayPreparedDismiss"
+                            visible: card.prepared !== null && card.prepared.state === "ready"
+                            text: qsTr("Dismiss")
+                            flat: true
+                            onClicked: Mgr.decidePrepared(card.row.id, card.prepared.hash, "dismissed")
+                        }
+                    }
+                }
             }
             // A DECISION is answered by its options, not by "Done": the choice IS
             // the action, and the label is the server's own (grouse's My Day parity

@@ -3,6 +3,7 @@
 package id.gauvin.grouse
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -55,6 +56,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -251,6 +255,7 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                                     modifier = nested,
                                     onDone = { closing = t; closeState = "done"; closeNote = "" },
                                     onAnswer = { option -> cm.answerDecision(t.id, option) },
+                                    onPrepared = { p, verdict -> cm.decidePrepared(t.id, p.hash, verdict) },
                                     onDrop = { closing = t; closeState = "dropped"; closeNote = "" },
                                     onSnooze = {
                                         // Snooze to tomorrow morning, not "+24h": the point is
@@ -626,6 +631,7 @@ internal fun TaskRow(
     onSnooze: () -> Unit = {},
     onOpen: () -> Unit = {},
     onAnswer: (String) -> Unit = {},
+    onPrepared: (Prepared, String) -> Unit = { _, _ -> },
 ) {
     val meta = listOfNotNull(
         wakeLabel(t.snoozeUntil).takeIf { snoozed && it.isNotBlank() },
@@ -663,6 +669,10 @@ internal fun TaskRow(
                 Spacer(Modifier.height(4.dp))
                 Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             }
+            t.prepared?.let { p ->
+                Spacer(Modifier.height(8.dp))
+                PreparedBlock(p, actions = actions, onVerdict = { verdict -> onPrepared(p, verdict) })
+            }
             if (actions) {
                 val decision = t.decision
                 if (decision != null && decision.state == "open") {
@@ -683,6 +693,69 @@ internal fun TaskRow(
                             Text(if (snoozed) "Wake" else "Snooze")
                         }
                         TextButton(onClick = onDrop, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Not real") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Prepared work on a row: the reply, steps or options the assistant wrote so the user
+ *  does not start from a blank page.
+ *
+ *  Four lines until tapped, because a card list is scanned and a draft is read. Copy
+ *  puts the text on the clipboard and records it as used; nothing here sends it.
+ *  Dismiss takes it away for good. With `actions` off (the card above a thread chat)
+ *  the text is shown and the buttons are not, as for the row's own actions. */
+@Composable
+private fun PreparedBlock(p: Prepared, actions: Boolean, onVerdict: (String) -> Unit) {
+    var expanded by rememberSaveable(p.hash) { mutableStateOf(false) }
+    val clip = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (p.stale) 0.25f else 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                preparedLabel(p),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            if (p.title.isNotBlank()) {
+                Text(p.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            }
+            if (p.oddRequest) {
+                Text(
+                    "The mail asked for something other than an answer. Read it before you use this.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                p.body,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            )
+            if (actions) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = {
+                            clip.setText(AnnotatedString(p.body))
+                            Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+                            onVerdict("used")
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Copy") }
+                    if (p.state == "ready") {
+                        TextButton(
+                            onClick = { onVerdict("dismissed") },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("Dismiss") }
                     }
                 }
             }

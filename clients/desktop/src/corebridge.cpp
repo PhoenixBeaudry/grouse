@@ -141,6 +141,7 @@ bool CoreBridge::resolve()
     RESOLVE(grouse_task_snooze);
     RESOLVE(grouse_task_react);
     RESOLVE(grouse_decision_answer);
+    RESOLVE(grouse_prepared_decide);
     RESOLVE(grouse_assistant_project);
     RESOLVE(grouse_run_summaries);
     RESOLVE(grouse_active_session_id);
