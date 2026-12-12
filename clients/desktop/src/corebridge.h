@@ -130,7 +130,7 @@ public:
         void (*grouse_task_react)(void *h, const char *id, const char *reaction);
         void (*grouse_decision_answer)(void *h, const char *id, const char *option);
         // What the user did with a row's prepared work (`used` | `dismissed`), quoting
-        // the hash the card was drawn with. Optional: an older core has no such symbol.
+        // the hash the card was drawn with.
         void (*grouse_prepared_decide)(void *h, const char *id, const char *content,
                                        const char *verdict);
         // The project slug thread chats are filed under (CONTRACT §3.6). Takes no
