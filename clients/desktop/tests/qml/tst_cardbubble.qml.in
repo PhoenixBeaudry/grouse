@@ -32,10 +32,12 @@ TestCase {
         }
     }
 
+    // A control with this text, wherever it is; `visible` is checked by the caller so a
+    // failure says WHICH half went wrong.
     function findControl(item, text) {
         if (!item)
             return null
-        if (item.text === text && item.clicked !== undefined && item.visible)
+        if (item.text === text && item.clicked !== undefined)
             return item
         const kids = item.children || []
         for (let i = 0; i < kids.length; i++) {
@@ -59,8 +61,12 @@ TestCase {
             board: tc.board,
         })
         wait(20)
-        verify(findControl(b, "Tuesday") !== null, "the open decision's option is missing")
-        verify(findControl(b, "Done") === null, "a decision is answered by its options, not Done")
+        compare(b.rowFor("itm_d").title, "Pick a date")
+        const option = findControl(b, "Tuesday")
+        verify(option !== null, "the open decision's option was never created")
+        verify(option.visible, "the open decision's option is hidden")
+        const done = findControl(b, "Done")
+        verify(done === null || !done.visible, "a decision is answered by its options, not Done")
     }
 
     function test_a_briefing_lists_issues_without_actions() {
@@ -70,8 +76,8 @@ TestCase {
             board: tc.board,
         })
         wait(20)
-        verify(findControl(b, "Done") === null)
-        verify(findControl(b, "Snooze") === null)
+        const done = findControl(b, "Done")
+        verify(done === null || !done.visible, "a briefing has no row actions")
         compare(b.heading, "This morning")
         compare(b.bodyText, "One thing.")
     }

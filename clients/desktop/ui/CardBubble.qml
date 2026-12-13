@@ -76,8 +76,10 @@ Rectangle {
             model: root.card.items || []
             delegate: ColumnLayout {
                 id: entry
-                required property var modelData
-                readonly property var row: root.rowFor(String(entry.modelData.id || ""))
+                // The card's own copy of the issue ({id, title}); the same implicit
+                // `modelData` the My Day delegates read.
+                readonly property var ref: modelData
+                readonly property var row: root.rowFor(String(entry.ref.id || ""))
                 readonly property var decision: entry.row && entry.row.decision
                                                 && entry.row.decision.options !== undefined
                                                 ? entry.row.decision : null
@@ -91,7 +93,7 @@ Rectangle {
                 // through, and nothing to press.
                 Controls.Label {
                     visible: entry.row === null
-                    text: String(entry.modelData.title || entry.modelData.id || "")
+                    text: String(entry.ref.title || entry.ref.id || "")
                     textFormat: Text.PlainText
                     font.strikeout: true
                     color: Kirigami.Theme.disabledTextColor
@@ -133,7 +135,6 @@ Rectangle {
                         model: entry.decision && entry.decision.state === "open"
                                ? entry.decision.options : []
                         delegate: Controls.Button {
-                            required property var modelData
                             text: modelData.label
                             flat: true
                             onClicked: Mgr.answerDecision(entry.row.id, modelData.id)
