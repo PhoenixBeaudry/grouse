@@ -1099,9 +1099,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_load_older(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_new_issue(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_core_new_session(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_new_session_with_mode(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_core_open_issue(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_open_on_peer(
     ): Int
@@ -1112,6 +1116,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_grouse_core_checksum_method_core_open_thread(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_prepared_decide(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_core_prepared_send(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_ready(
     ): Int
@@ -1480,9 +1486,13 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_load_older(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_grouse_core_fn_method_core_new_issue(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_grouse_core_fn_method_core_new_session(`ptr`: Long,`recipeId`: RustBuffer.ByValue,`projectId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_new_session_with_mode(`ptr`: Long,`recipeId`: RustBuffer.ByValue,`projectId`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_open_issue(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_open_on_peer(`ptr`: Long,`label`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1493,6 +1503,8 @@ internal object UniffiLib {
     external fun uniffi_grouse_core_fn_method_core_open_thread(`ptr`: Long,`label`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_prepared_decide(`ptr`: Long,`id`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`verdict`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_prepared_send(`ptr`: Long,`id`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,`cc`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1909,10 +1921,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_core_load_older() and 0xFFFF) != 58886) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_grouse_core_checksum_method_core_new_issue() and 0xFFFF) != 14358) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_grouse_core_checksum_method_core_new_session() and 0xFFFF) != 6666) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_new_session_with_mode() and 0xFFFF) != 34744) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_open_issue() and 0xFFFF) != 63179) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_open_on_peer() and 0xFFFF) != 12477) {
@@ -1928,6 +1946,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_prepared_decide() and 0xFFFF) != 4108) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_prepared_send() and 0xFFFF) != 55489) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_ready() and 0xFFFF) != 64347) {
@@ -3103,6 +3124,13 @@ public interface CoreInterface {
     fun `loadOlder`(`count`: kotlin.UInt)
     
     /**
+     * The + box: create a board item from `text`, then open its issue chat. The client
+     * sends `text` as the chat's first message once it opens (`on_thread_ready` with an
+     * `issue-` label), and the issue chat's context tells the model to file it.
+     */
+    fun `newIssue`(`text`: kotlin.String)
+    
+    /**
      * `session/new` with `_meta.client` + cwd; replaces the current wire.
      * `recipe_id` starts a recipe session; `project_id` files the chat under a
      * project at creation (`_meta.projectId`, which stock goose persists to the
@@ -3119,6 +3147,17 @@ public interface CoreInterface {
      * creation is the only moment it can be written until upstream adds a mutation.
      */
     fun `newSessionWithMode`(`recipeId`: kotlin.String?, `projectId`: kotlin.String?, `mode`: kotlin.String?)
+    
+    /**
+     * Open one board item's own chat (an ISSUE chat), creating it the first time.
+     *
+     * It lives in the same label -> conversation map as an area chat, under
+     * `issue-<id>`, and is answered the same way (`on_thread_ready`). It opens with the
+     * item's own context: a header naming the item and the tools that act on it, then
+     * the item's note. An id the last refresh did not hold still opens, with only the
+     * id to go on.
+     */
+    fun `openIssue`(`itemId`: kotlin.String)
     
     /**
      * The one peer-open body, shared by [`Self::open_session`] and
@@ -3173,6 +3212,15 @@ public interface CoreInterface {
      * using a draft is not the same as the thing being done.
      */
     fun `preparedDecide`(`id`: kotlin.String, `content`: kotlin.String, `verdict`: kotlin.String)
+    
+    /**
+     * The Send tap on a drafted reply: assistant-state checks the text is current and
+     * complete and answers with the one mail action; the core runs it on the hidden
+     * session (only the allow-listed tool, `tasks::send_call_params`) and reports the
+     * outcome back, which marks the row as waiting on them or puts the draft back.
+     * `to` and `cc` are the recipients the confirmation showed; the action must match.
+     */
+    fun `preparedSend`(`id`: kotlin.String, `content`: kotlin.String, `to`: kotlin.String, `cc`: kotlin.String)
     
     /**
      * `ready` ⇔ an open session id exists (CONTRACT §4).
@@ -4168,6 +4216,24 @@ open class Core: Disposable, AutoCloseable, CoreInterface
 
     
     /**
+     * The + box: create a board item from `text`, then open its issue chat. The client
+     * sends `text` as the chat's first message once it opens (`on_thread_ready` with an
+     * `issue-` label), and the issue chat's context tells the model to file it.
+     */override fun `newIssue`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_new_issue(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * `session/new` with `_meta.client` + cwd; replaces the current wire.
      * `recipe_id` starts a recipe session; `project_id` files the chat under a
      * project at creation (`_meta.projectId`, which stock goose persists to the
@@ -4204,6 +4270,28 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         FfiConverterOptionalString.lower(`recipeId`),
         FfiConverterOptionalString.lower(`projectId`),
         FfiConverterOptionalString.lower(`mode`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Open one board item's own chat (an ISSUE chat), creating it the first time.
+     *
+     * It lives in the same label -> conversation map as an area chat, under
+     * `issue-<id>`, and is answered the same way (`on_thread_ready`). It opens with the
+     * item's own context: a header naming the item and the tools that act on it, then
+     * the item's note. An id the last refresh did not hold still opens, with only the
+     * id to go on.
+     */override fun `openIssue`(`itemId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_open_issue(
+        it,
+        
+        FfiConverterString.lower(`itemId`),_status)
 }
     }
     
@@ -4317,6 +4405,29 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`content`),
         FfiConverterString.lower(`verdict`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The Send tap on a drafted reply: assistant-state checks the text is current and
+     * complete and answers with the one mail action; the core runs it on the hidden
+     * session (only the allow-listed tool, `tasks::send_call_params`) and reports the
+     * outcome back, which marks the row as waiting on them or puts the draft back.
+     * `to` and `cc` are the recipients the confirmation showed; the action must match.
+     */override fun `preparedSend`(`id`: kotlin.String, `content`: kotlin.String, `to`: kotlin.String, `cc`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_prepared_send(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`content`),
+        FfiConverterString.lower(`to`),
+        FfiConverterString.lower(`cc`),_status)
 }
     }
     
@@ -7463,6 +7574,13 @@ data class Item (
      * built from. goose has always sent it; the core simply never read it.
      */
     var `created`: kotlin.Long
+    , 
+    /**
+     * `ItemKind::Agent` only: the card this message carries (docs/CARDS.md), as
+     * compact JSON, or empty. When set, `text` is the message with the card block
+     * removed. A card names issues by id; it never carries an action.
+     */
+    var `card`: kotlin.String
     
 ){
     
@@ -7496,6 +7614,7 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -7516,7 +7635,8 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterSequenceString.allocationSize(value.`images`) +
             FfiConverterString.allocationSize(value.`messageId`) +
             FfiConverterUInt.allocationSize(value.`seq`) +
-            FfiConverterLong.allocationSize(value.`created`)
+            FfiConverterLong.allocationSize(value.`created`) +
+            FfiConverterString.allocationSize(value.`card`)
     )
 
     override fun write(value: Item, buf: ByteBuffer) {
@@ -7537,6 +7657,7 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterString.write(value.`messageId`, buf)
             FfiConverterUInt.write(value.`seq`, buf)
             FfiConverterLong.write(value.`created`, buf)
+            FfiConverterString.write(value.`card`, buf)
     }
 }
 
