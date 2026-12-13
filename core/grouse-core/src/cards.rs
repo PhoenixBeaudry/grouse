@@ -211,12 +211,12 @@ mod tests {
     #[test]
     fn a_canonical_card_message_round_trips_exactly() {
         let (text, found) = split(&card(
-            r#"{"type":"update","v":1,"title":"Ludo answered","items":[{"id":"itm_l"}]}"#,
+            r#"{"type":"update","v":1,"title":"Pat answered","items":[{"id":"itm_p"}]}"#,
         ));
         let found = found.unwrap();
         assert_eq!(
             found,
-            r#"{"v":1,"type":"update","id":"","title":"Ludo answered","body":"","at":"","items":[{"id":"itm_l","title":""}]}"#
+            r#"{"v":1,"type":"update","id":"","title":"Pat answered","body":"","at":"","items":[{"id":"itm_p","title":""}]}"#
         );
         let rebuilt = join(&text, &found);
         assert_eq!(split(&rebuilt), (text.clone(), Some(found.clone())));

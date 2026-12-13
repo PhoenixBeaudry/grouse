@@ -7463,6 +7463,13 @@ data class Item (
      * built from. goose has always sent it; the core simply never read it.
      */
     var `created`: kotlin.Long
+    , 
+    /**
+     * `ItemKind::Agent` only: the card this message carries (docs/CARDS.md), as
+     * compact JSON, or empty. When set, `text` is the message with the card block
+     * removed. A card names issues by id; it never carries an action.
+     */
+    var `card`: kotlin.String
     
 ){
     
@@ -7496,6 +7503,7 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterString.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -7516,7 +7524,8 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterSequenceString.allocationSize(value.`images`) +
             FfiConverterString.allocationSize(value.`messageId`) +
             FfiConverterUInt.allocationSize(value.`seq`) +
-            FfiConverterLong.allocationSize(value.`created`)
+            FfiConverterLong.allocationSize(value.`created`) +
+            FfiConverterString.allocationSize(value.`card`)
     )
 
     override fun write(value: Item, buf: ByteBuffer) {
@@ -7537,6 +7546,7 @@ public object FfiConverterTypeItem: FfiConverterRustBuffer<Item> {
             FfiConverterString.write(value.`messageId`, buf)
             FfiConverterUInt.write(value.`seq`, buf)
             FfiConverterLong.write(value.`created`, buf)
+            FfiConverterString.write(value.`card`, buf)
     }
 }
 
