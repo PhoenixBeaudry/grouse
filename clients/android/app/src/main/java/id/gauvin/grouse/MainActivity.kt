@@ -335,16 +335,17 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
                     )
                     if (drawerTab == "main") {
                         if (cm.features.value && cm.assistantEnabled.value) {
-                            // My Day replaced the old Assistant button: same privileged thread,
-                            // now with the state it maintains under it. Gated by the same switch,
-                            // because the state and the assistant are one feature.
+                            // Assistant: the privileged thread, with the board pinned above it
+                            // (AssistantBoard); the full list is the board's "All". Gated by the
+                            // same switch, because the state and the assistant are one feature.
                             NavigationDrawerItem(
-                                label = { Text("My Day") },
+                                label = { Text("Assistant") },
                                 icon = { Icon(Icons.Filled.Today, contentDescription = null) },
-                                selected = route == "myday",
+                                selected = route == "myday" || (route == "chat" && cm.onAssistant),
                                 onClick = {
                                     closeDrawer()
-                                    nav.navigate("myday") { launchSingleTop = true; popUpTo("chat") { inclusive = false } }
+                                    cm.openAssistant()
+                                    nav.navigate("chat") { launchSingleTop = true; popUpTo("chat") { inclusive = false } }
                                 },
                                 modifier = Modifier.padding(horizontal = 12.dp),
                             )

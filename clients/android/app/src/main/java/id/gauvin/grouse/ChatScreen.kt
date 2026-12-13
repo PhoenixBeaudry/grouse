@@ -784,6 +784,11 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
                 if (cm.onAssistant && !hintDismissed) AssistantHint {
                     hintDismissed = true; cm.store.assistantHintSeen = true
                 }
+                // The Assistant chat carries the board: what needs him, what is being
+                // worked on, what is waiting on others. The full list is one tap deeper.
+                if (cm.onAssistant) {
+                    AssistantBoard(cm, onAll = { nav.navigate("myday") { launchSingleTop = true } })
+                }
                 // A thread chat carries its thread with it: what is open under this
                 // label, and what has been handed over, painted above the conversation
                 // instead of left to a tool call the user cannot see.

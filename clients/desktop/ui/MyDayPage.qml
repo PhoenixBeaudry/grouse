@@ -736,7 +736,7 @@ Kirigami.Page {
                     Layout.fillWidth: true
                     spacing: 0
                     Kirigami.Heading {
-                        text: qsTr("My Day")
+                        text: qsTr("Assistant")
                         level: 3
                         font.weight: Font.DemiBold
                     }

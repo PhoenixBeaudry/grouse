@@ -6,6 +6,13 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — My Day is now Assistant, with the board pinned in the chat
+
+- **Android and Linux desktop:** the menu entry is **Assistant** and opens the Assistant
+  chat. A compact board sits at the top of that chat with three counts (Your call,
+  Working on it, Waiting on them) and the top three items that need you; **All** opens
+  the full list, which is also titled Assistant now.
+
 ### Added — send a drafted reply
 
 - **Android and Linux desktop:** a reply the assistant drafted can be sent from the app.
