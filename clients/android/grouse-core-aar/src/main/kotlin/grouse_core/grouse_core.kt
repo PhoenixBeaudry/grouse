@@ -1099,9 +1099,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_load_older(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_new_issue(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_core_new_session(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_new_session_with_mode(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_core_open_issue(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_open_on_peer(
     ): Int
@@ -1480,9 +1484,13 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_load_older(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_grouse_core_fn_method_core_new_issue(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_grouse_core_fn_method_core_new_session(`ptr`: Long,`recipeId`: RustBuffer.ByValue,`projectId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_new_session_with_mode(`ptr`: Long,`recipeId`: RustBuffer.ByValue,`projectId`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_open_issue(`ptr`: Long,`itemId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_open_on_peer(`ptr`: Long,`label`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1909,10 +1917,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_core_load_older() and 0xFFFF) != 58886) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_grouse_core_checksum_method_core_new_issue() and 0xFFFF) != 14358) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_grouse_core_checksum_method_core_new_session() and 0xFFFF) != 6666) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_new_session_with_mode() and 0xFFFF) != 34744) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_open_issue() and 0xFFFF) != 63179) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_open_on_peer() and 0xFFFF) != 12477) {
@@ -3103,6 +3117,13 @@ public interface CoreInterface {
     fun `loadOlder`(`count`: kotlin.UInt)
     
     /**
+     * The + box: create a board item from `text`, then open its issue chat. The client
+     * sends `text` as the chat's first message once it opens (`on_thread_ready` with an
+     * `issue-` label), and the issue chat's context tells the model to file it.
+     */
+    fun `newIssue`(`text`: kotlin.String)
+    
+    /**
      * `session/new` with `_meta.client` + cwd; replaces the current wire.
      * `recipe_id` starts a recipe session; `project_id` files the chat under a
      * project at creation (`_meta.projectId`, which stock goose persists to the
@@ -3119,6 +3140,17 @@ public interface CoreInterface {
      * creation is the only moment it can be written until upstream adds a mutation.
      */
     fun `newSessionWithMode`(`recipeId`: kotlin.String?, `projectId`: kotlin.String?, `mode`: kotlin.String?)
+    
+    /**
+     * Open one board item's own chat (an ISSUE chat), creating it the first time.
+     *
+     * It lives in the same label -> conversation map as an area chat, under
+     * `issue-<id>`, and is answered the same way (`on_thread_ready`). It opens with the
+     * item's own context: a header naming the item and the tools that act on it, then
+     * the item's note. An id the last refresh did not hold still opens, with only the
+     * id to go on.
+     */
+    fun `openIssue`(`itemId`: kotlin.String)
     
     /**
      * The one peer-open body, shared by [`Self::open_session`] and
@@ -4168,6 +4200,24 @@ open class Core: Disposable, AutoCloseable, CoreInterface
 
     
     /**
+     * The + box: create a board item from `text`, then open its issue chat. The client
+     * sends `text` as the chat's first message once it opens (`on_thread_ready` with an
+     * `issue-` label), and the issue chat's context tells the model to file it.
+     */override fun `newIssue`(`text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_new_issue(
+        it,
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * `session/new` with `_meta.client` + cwd; replaces the current wire.
      * `recipe_id` starts a recipe session; `project_id` files the chat under a
      * project at creation (`_meta.projectId`, which stock goose persists to the
@@ -4204,6 +4254,28 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         FfiConverterOptionalString.lower(`recipeId`),
         FfiConverterOptionalString.lower(`projectId`),
         FfiConverterOptionalString.lower(`mode`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Open one board item's own chat (an ISSUE chat), creating it the first time.
+     *
+     * It lives in the same label -> conversation map as an area chat, under
+     * `issue-<id>`, and is answered the same way (`on_thread_ready`). It opens with the
+     * item's own context: a header naming the item and the tools that act on it, then
+     * the item's note. An id the last refresh did not hold still opens, with only the
+     * id to go on.
+     */override fun `openIssue`(`itemId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_open_issue(
+        it,
+        
+        FfiConverterString.lower(`itemId`),_status)
 }
     }
     
