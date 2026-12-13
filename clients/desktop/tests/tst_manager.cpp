@@ -41,7 +41,7 @@ private slots:
     void sessionExtensionsParseWrappedServerShape();
     void itemStreamDrivesTheModel();
     void anAgentCardRowCarriesTheCard();
-    void discussingAnUnlabelledItemNamesIt();
+    void discussingAnItemLeavesTheComposerEmpty();
     void anIssueLabelMatchesTheCoreSpelling();
     void openFailureIsVisibleInStatus();
     void configuredProviderFilter();
@@ -100,14 +100,15 @@ void TstManager::anAgentCardRowCarriesTheCard()
     QVERIFY(!m->row(1).contains("card"));
 }
 
-void TstManager::discussingAnUnlabelledItemNamesIt()
+// An item opens its own ISSUE chat, which already knows what it is about, so nothing is
+// typed into the composer for him: the old "About item ..." prefix is gone.
+void TstManager::discussingAnItemLeavesTheComposerEmpty()
 {
     Manager mgr;
     QSignalSpy drafts(&mgr, &Manager::draftRequested);
     mgr.discussItem(QStringLiteral("itm_c"), QStringLiteral("Renew the passport"), QString());
     QVERIFY(!drafts.isEmpty());
-    QCOMPARE(drafts.last().first().toString(),
-             QStringLiteral("About item itm_c (Renew the passport): "));
+    QCOMPARE(drafts.last().first().toString(), QString());
 }
 
 // The core's own cases (tasks::issue_tests): the panel above an issue chat finds its item
