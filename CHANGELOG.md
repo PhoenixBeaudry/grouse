@@ -6,6 +6,13 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — notifications when the app was not running
+
+- **Android: a briefing or task notification now shows when Android had stopped the
+  app.** A push that had to start the app counted it as already on screen, so the
+  notification was dropped. It only showed when the app was still running in the
+  background, which is why some mornings stayed silent.
+
 ### Added — macOS: context breakdown that works, Clear Context, and chat reload
 
 - **macOS context:** the donut's breakdown came up empty — its list had no height inside
