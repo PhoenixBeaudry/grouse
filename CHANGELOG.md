@@ -22,6 +22,12 @@ All notable changes to Grouse are recorded here. The format is based on
   in a chat stay; no new ones are added.
 - **A thread chat's assistant knows when a row is waiting on someone else.** The row's
   note now says "waiting on them since …", so it does not offer to redo what was done.
+- **Reopening a chat no longer shows replies above the messages they answer.** When a
+  reopen caught up on rows this device had not seen (a note another writer added, your
+  own prompts under their server names), the new rows were placed below every reply and
+  tool step the device already held, so the turn read as prompts with no answers until
+  a reload. Rows the device keeps now take their new position before new rows are
+  placed, and a catch-up that would reorder kept rows repaints instead. All clients.
 - **Opening a chat on a cold start with nothing cached no longer fails** with "cwd must
   be an absolute path". The chat's folder was looked up before the connection that could
   answer; it now falls back to the folder the app is connecting with.
