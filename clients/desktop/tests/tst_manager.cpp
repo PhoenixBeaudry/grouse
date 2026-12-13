@@ -42,6 +42,7 @@ private slots:
     void itemStreamDrivesTheModel();
     void anAgentCardRowCarriesTheCard();
     void discussingAnUnlabelledItemNamesIt();
+    void anIssueLabelMatchesTheCoreSpelling();
     void openFailureIsVisibleInStatus();
     void configuredProviderFilter();
     void configuredProvidersParse();
@@ -107,6 +108,16 @@ void TstManager::discussingAnUnlabelledItemNamesIt()
     QVERIFY(!drafts.isEmpty());
     QCOMPARE(drafts.last().first().toString(),
              QStringLiteral("About item itm_c (Renew the passport): "));
+}
+
+// The core's own cases (tasks::issue_tests): the panel above an issue chat finds its item
+// only if the desktop spells the label exactly as the core and the server do.
+void TstManager::anIssueLabelMatchesTheCoreSpelling()
+{
+    Manager mgr;
+    QCOMPARE(mgr.issueLabel(QStringLiteral("itm_20261213T1854_7f3a9c")),
+             QStringLiteral("issue-itm-20261213t1854-7f3a9c"));
+    QCOMPARE(mgr.issueLabel(QStringLiteral("  itm__x--y_ ")), QStringLiteral("issue-itm-x-y"));
 }
 
 void TstManager::itemStreamDrivesTheModel()

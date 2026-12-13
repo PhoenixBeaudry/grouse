@@ -614,6 +614,98 @@ pub(crate) fn note_params(wire: &str, label: &str, text: &str, key: &str) -> Val
     })
 }
 
+/// The conversation label of one board item's own chat (an ISSUE chat).
+///
+/// Issue chats live in the same server-side label -> conversation map as area chats,
+/// so they need a label in the map's own spelling: assistant-state and the notify relay
+/// both normalise a label to lowercase words joined by `-`, and a label in any other
+/// spelling would never find its conversation again.
+pub(crate) fn issue_label(item_id: &str) -> String {
+    let mut out = String::from("issue-");
+    let mut dash = false;
+    for c in item_id.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+            dash = false;
+        } else if !dash {
+            out.push('-');
+            dash = true;
+        }
+    }
+    out.trim_end_matches('-').to_string()
+}
+
+/// What the core needs to open one item's chat: its title, its area and its note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct IssueRow {
+    pub id: String,
+    pub title: String,
+    pub thread: String,
+    pub note: String,
+}
+
+/// Every open row by id, for opening its issue chat without another round trip.
+pub(crate) fn issue_rows(open: Option<&str>) -> std::collections::BTreeMap<String, IssueRow> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(text) = open else { return out };
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(text) else {
+        return out;
+    };
+    for row in rows {
+        let field = |name: &str| row.get(name).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        let (id, title) = (field("id"), field("title"));
+        if id.is_empty() || title.is_empty() {
+            continue;
+        }
+        let note = row_note(&row, "open", &id, &title);
+        out.insert(id.clone(), IssueRow { id, title, thread: field("thread"), note });
+    }
+    out
+}
+
+/// The context of one issue chat: a header naming the item and the tools that act on
+/// it, then the item's own note. Keys make each note idempotent (`note_params`).
+pub(crate) fn issue_notes(row: &IssueRow) -> Vec<ContextNote> {
+    let header = format!(
+        "This chat is about one board item, {id} (issue:{id}): {title}. Read it with \
+         state_item, change it with state_item_put (title, kind, detail, due_at, thread), \
+         and close it with state_close, always by that id. If it is new and unfiled, \
+         decide what it is (something Colin will do, something someone owes him, a dated \
+         obligation, work to hand to an agent with task_start, or a watch with \
+         state_watch_add), file it accordingly, and say in one line what you filed it as.",
+        id = row.id,
+        title = clip(&row.title, TITLE_CHARS),
+    );
+    vec![
+        ContextNote { key: format!("issue:{}", row.id), text: header },
+        ContextNote { key: row.id.clone(), text: row.note.clone() },
+    ]
+}
+
+/// `Issue: Book the room`, the name every issue chat carries.
+pub(crate) fn issue_title(title: &str) -> String {
+    format!("Issue: {}", clip(title, 80))
+}
+
+/// Create a board item from the + box. The title is the first line, the detail the
+/// whole text when there is more; the kind is left to the issue chat to correct.
+pub(crate) fn new_item_params(wire: &str, text: &str) -> Value {
+    let text = text.trim();
+    let first = text.lines().next().unwrap_or_default().trim();
+    let mut args = json!({ "title": clip(first, 160) });
+    if text != first {
+        args["detail"] = Value::String(text.to_string());
+    }
+    tool_params(wire, "state_item_put", args)
+}
+
+/// The id of the item `state_item_put` created, from its JSON reply.
+pub(crate) fn created_item_id(reply: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(reply).ok()?;
+    let id = value.get("id").and_then(Value::as_str)?.trim();
+    (!id.is_empty()).then(|| id.to_string())
+}
+
 /// `nuclera-pricing` -> `Thread: Nuclera pricing`, the name every thread chat carries.
 /// Matches what both clients have always named them, so sessions created before this
 /// map existed keep their identity.
@@ -1733,5 +1825,44 @@ mod thread_context_tests {
         assert_eq!(p["mode"], "append");
         assert_eq!(p["key"], THREAD_CONTEXT_KEY);
         assert_eq!(p["text"], "Area a: one row.");
+    }
+}
+
+#[cfg(test)]
+mod issue_tests {
+    use super::*;
+
+    #[test]
+    fn an_issue_label_is_in_the_maps_own_spelling() {
+        assert_eq!(issue_label("itm_20261213T1854_7f3a9c"), "issue-itm-20261213t1854-7f3a9c");
+        assert_eq!(issue_label("  itm__x--y_ "), "issue-itm-x-y");
+    }
+
+    #[test]
+    fn open_rows_become_issue_rows_with_their_notes() {
+        let open = r#"[{"id":"itm_a","title":"Book the room","thread":"travel","detail":"Tuesday or Wednesday","kind":"commitment","state":"open"},{"id":"","title":"no id"}]"#;
+        let rows = issue_rows(Some(open));
+        assert_eq!(rows.len(), 1);
+        let row = &rows["itm_a"];
+        assert_eq!(row.thread, "travel");
+        let notes = issue_notes(row);
+        assert_eq!(notes[0].key, "issue:itm_a");
+        assert!(notes[0].text.contains("issue:itm_a"), "the header carries its own key");
+        assert_eq!(notes[1].key, "itm_a");
+        assert!(notes[1].text.contains("Tuesday or Wednesday"));
+    }
+
+    #[test]
+    fn the_plus_box_becomes_a_title_and_a_detail() {
+        let p = new_item_params("w", "Renew the passport\nbefore March");
+        assert_eq!(p.pointer("/arguments/title").and_then(Value::as_str), Some("Renew the passport"));
+        assert_eq!(
+            p.pointer("/arguments/detail").and_then(Value::as_str),
+            Some("Renew the passport\nbefore March")
+        );
+        let one = new_item_params("w", "Call the plumber");
+        assert!(one.pointer("/arguments/detail").is_none());
+        assert_eq!(created_item_id(r#"{"id":"itm_new","title":"x"}"#).as_deref(), Some("itm_new"));
+        assert_eq!(created_item_id("not json"), None);
     }
 }

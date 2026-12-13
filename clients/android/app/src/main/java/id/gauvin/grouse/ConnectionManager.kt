@@ -652,7 +652,18 @@ class ConnectionManager private constructor(context: Context) {
         // the ready handler (rightly) refuses to adopt. So every thread tap ended in the
         // PREVIOUS chat while the panel showed the thread it thought it had opened.
         override fun onThreadReady(label: String, sessionId: String) {
-            main.post { openSession(sessionId) }
+            main.post {
+                openSession(sessionId)
+                // The + box: the item exists and its chat is open, so its text goes in as
+                // the chat's first message (the issue's context tells the model to file it).
+                val first = pendingIssuePrompt
+                if (first != null && label.startsWith(ISSUE_LABEL_PREFIX) &&
+                    currentSession.value == sessionId
+                ) {
+                    pendingIssuePrompt = null
+                    send(first)
+                }
+            }
         }
         // A full replay's progress: messages ingested, the server's message count,
         // and `done`. The core owns the numbers (it counts distinct message ids);
@@ -2477,20 +2488,27 @@ class ConnectionManager private constructor(context: Context) {
 
     /** Close an item: `done` (it happened), `dropped` (it no longer matters) or `expired`.
      *  [resolution] is the one line that keeps the next briefing from re-raising it. */
-    /** Open the chat to talk about one board row. A labelled loop discusses in its THREAD
-     *  chat (its own session, with the thread's rows above the composer); an unlabelled one
-     *  has no thread to open, so it goes to the assistant thread with the item named. The
-     *  thread chat's composer is NOT seeded: it opens with its rows named (the core writes
-     *  that line when it mints the chat), so a pre-typed prompt only put words in the box
-     *  that the user did not write. */
+    /** Open the chat about one board row: its own ISSUE chat, created the first time and
+     *  opened with that row's context (`Core::open_issue`). The composer is not seeded; the
+     *  chat already knows which item it is about. */
     fun discussItem(t: TaskItem) {
-        if (t.thread.isNotBlank()) {
-            openThreadChat(t.thread)
-            pendingDraft.value = ""
-        } else {
-            openAssistant()
-            pendingDraft.value = "About item ${t.id} (${t.title.take(80)}): "
-        }
+        if (!permitted(AgentIntent.THREAD)) return
+        pendingDraft.value = ""
+        core.openIssue(t.id)
+        refreshTasks()
+    }
+
+    /** Text from the + box waiting for its new issue chat to open; sent as that chat's
+     *  first message by `onThreadReady`. One at a time: a second + replaces the first. */
+    private var pendingIssuePrompt: String? = null
+
+    /** The + box: the core creates a board item from [text] and opens its issue chat. */
+    fun newIssue(text: String) {
+        if (!permitted(AgentIntent.THREAD)) return
+        val t = text.trim()
+        if (t.isEmpty()) return
+        pendingIssuePrompt = t
+        core.newIssue(t)
     }
 
     fun closeTask(id: String, state: String, resolution: String) {

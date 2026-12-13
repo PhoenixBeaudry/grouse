@@ -117,6 +117,9 @@ impl Core {
         if !notes.is_empty() {
             *self.inner.last_notes.lock() = notes.clone();
         }
+        if open.is_ok() {
+            *self.inner.issue_rows.lock() = crate::tasks::issue_rows(open.as_deref().ok());
+        }
         let (map, mut error) = self.threads_read().await;
         // Paint first: the lists are the tab, and a first run has several conversations
         // to create. The re-emit below carries them.
@@ -217,7 +220,12 @@ impl Core {
             // still opens a chat), and the tab shows `errors.threads` when the MAP itself
             // could not be read. A failure here is retried on the next refresh.
             if self
-                .create_thread(label, notes.get(label).map(Vec::as_slice))
+                .create_thread(
+                    label,
+                    notes.get(label).map(Vec::as_slice),
+                    &crate::tasks::thread_title(label),
+                    &area_tags(label),
+                )
                 .await
                 .is_ok()
             {
@@ -236,6 +244,8 @@ impl Core {
         &self,
         label: &str,
         notes: Option<&[crate::tasks::ContextNote]>,
+        title: &str,
+        tags: &[(String, String)],
     ) -> Result<String, String> {
         // Asked again here, not just by the caller: this runs from a tap as well as
         // from a refresh, and both can be in flight at once.
@@ -248,13 +258,13 @@ impl Core {
         }
         let project = self.assistant_project();
         let id = conn
-            .new_session_detached(Some(&project))
+            .new_session_detached(Some(&project), tags)
             .await
             .map_err(|e| e.to_string())?;
         if id.is_empty() {
             return Err("session/new returned no id".into());
         }
-        let title = crate::tasks::thread_title(label);
+        let title = title.to_string();
         let _ = conn
             .rpc_async(
                 "_goose/unstable/session/rename",
@@ -360,6 +370,44 @@ impl Core {
         });
     }
 
+    /// The open half shared by area and issue chats: open the mapped conversation, or
+    /// create it (titled and tagged) the first time.
+    pub(crate) fn open_conversation(&self, label: String, title: String, tags: Vec<(String, String)>) {
+        if let Some(id) = self.inner.thread_map.lock().get(&label).cloned() {
+            // The chat exists — but it may still be EMPTY, and an empty thread chat is the
+            // "pre-opened with the context" promise broken: it happens whenever the relay
+            // could not write at mint time, and for every thread that predates the notes.
+            // The relay writes only keys the conversation does not already mention, so this
+            // is safe to repeat — and it is how a thread gains an item it did not have last
+            // time it was opened.
+            self.seed_thread_once(&label);
+            // The structural half: the rows go into the SESSION's prompt, so the thread has
+            // its area even when the record above was never written, or has been
+            // compacted away.
+            let (this_label, this_id) = (label.clone(), id.clone());
+            let this = self.clone();
+            crate::roam::runtime().spawn(async move {
+                this.set_thread_context(&this_label, &this_id).await;
+            });
+            self.inner.listener.on_thread_ready(label, id);
+            return;
+        }
+        let this = self.clone();
+        crate::roam::runtime().spawn(async move {
+            let notes = this.inner.last_notes.lock().get(&label).cloned();
+            match this.create_thread(&label, notes.as_deref(), &title, &tags).await {
+                Ok(id) => {
+                    this.set_thread_context(&label, &id).await;
+                    this.inner
+                        .listener
+                        .on_thread_ready(label.clone(), id);
+                    this.seed_thread_once(&label);
+                }
+                Err(e) => this.alert(format!("could not open the {label} thread ({e})")),
+            }
+        });
+    }
+
     /// A mutation, then a refresh: the UI reflects server state, never a local
     /// patch of it (the rule the unstable shim's list replies already follow).
     pub(crate) async fn task_action<F: Fn(&str) -> Value>(&self, build: F) {
@@ -368,4 +416,25 @@ impl Core {
             Err(e) => self.alert(format!("My Day: the change was not saved ({e})")),
         }
     }
+}
+
+/// The tags an AREA chat is created with (docs/CARDS.md, "Organising chats").
+pub(crate) fn area_tags(label: &str) -> Vec<(String, String)> {
+    vec![
+        ("grouse.role".to_string(), "area".to_string()),
+        ("grouse.area".to_string(), label.to_string()),
+    ]
+}
+
+/// The tags an ISSUE chat is created with: what it is, which item, and the item's area
+/// when it has one, so per-area grouping can be added later without a migration.
+pub(crate) fn issue_tags(row: &crate::tasks::IssueRow) -> Vec<(String, String)> {
+    let mut tags = vec![
+        ("grouse.role".to_string(), "issue".to_string()),
+        ("grouse.item".to_string(), row.id.clone()),
+    ];
+    if !row.thread.is_empty() {
+        tags.push(("grouse.area".to_string(), row.thread.clone()));
+    }
+    tags
 }

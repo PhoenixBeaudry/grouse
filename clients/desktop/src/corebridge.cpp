@@ -116,6 +116,8 @@ bool CoreBridge::resolve()
     RESOLVE(grouse_set_config_option);
     RESOLVE(grouse_rename_session);
     RESOLVE(grouse_open_thread);
+    RESOLVE(grouse_open_issue);
+    RESOLVE(grouse_new_issue);
     RESOLVE(grouse_current_thread_label);
     RESOLVE(grouse_archive_session);
     RESOLVE(grouse_unarchive_session);

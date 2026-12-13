@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -92,6 +93,9 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
     // keeps a rotation from folding what you just opened.
     var collapsedLabels by rememberSaveable { mutableStateOf("") }
     var closing by remember { mutableStateOf<TaskItem?>(null) }
+    // The + box: one line of text, filed by the assistant in the issue chat it opens.
+    var adding by remember { mutableStateOf(false) }
+    var addText by rememberSaveable { mutableStateOf("") }
     var closeState by remember { mutableStateOf("done") }
     var closeNote by rememberSaveable { mutableStateOf("") }
 
@@ -110,6 +114,34 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
         nav.navigate("chat") { launchSingleTop = true; popUpTo("chat") { inclusive = true } }
     }
 
+    if (adding) {
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("New") },
+            text = {
+                OutlinedTextField(
+                    value = addText,
+                    onValueChange = { addText = it },
+                    placeholder = { Text("What do you need?") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = addText.isNotBlank(),
+                    onClick = {
+                        cm.newIssue(addText)
+                        addText = ""
+                        adding = false
+                        toChat()
+                    },
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+        )
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("My Day") },
@@ -117,6 +149,9 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                 IconButton(onClick = onOpenDrawer) { Icon(Icons.Filled.Menu, contentDescription = "menu") }
             },
             actions = {
+                IconButton(onClick = { adding = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = "new")
+                }
                 if (cm.tasksLoading.value) {
                     CircularProgressIndicator(Modifier.size(20.dp).padding(end = 4.dp), strokeWidth = 2.dp)
                 } else {

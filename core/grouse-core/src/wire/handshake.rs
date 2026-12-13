@@ -228,12 +228,19 @@ impl Conn {
     pub(crate) async fn new_session_detached(
         &self,
         project_id: Option<&str>,
+        tags: &[(String, String)],
     ) -> Result<String, AcpError> {
         if self.is_closing() {
             return Err(Self::cancelled_error());
         }
-        let params =
+        let mut params =
             session_new_params(&self.inner.config, None, project_id, None, self.features());
+        // Organising tags (`grouse.role`, `grouse.item`, `grouse.area`): goose stores
+        // them at creation only, so a chat that should be findable by them has to carry
+        // them from its first call.
+        if self.features() && !tags.is_empty() {
+            crate::session::add_tags(&mut params, tags);
+        }
         let reply: Value = self.rpc_async("session/new", params).await?;
         Ok(reply
             .get("sessionId")

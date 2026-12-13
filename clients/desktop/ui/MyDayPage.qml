@@ -217,6 +217,11 @@ Kirigami.Page {
                     }
                 }
                 Controls.Button {
+                    objectName: "myDayNew"
+                    text: qsTr("New…")
+                    onClicked: newDialog.open()
+                }
+                Controls.Button {
                     text: qsTr("Open")
                     onClicked: Mgr.openAssistant()
                 }
@@ -319,6 +324,28 @@ Kirigami.Page {
             anchors.fill: parent
             anchors.rightMargin: Kirigami.Units.gridUnit * 3.5   // leave Discuss clickable
             onClicked: page.toggleLabel(header.label)
+        }
+    }
+
+    /// The + box: one line of text, filed by the assistant in the issue chat it opens.
+    Controls.Dialog {
+        id: newDialog
+        objectName: "myDayNewDialog"
+        title: qsTr("New")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(page.width - Theme.spacing.s8, 480)
+        standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
+        onOpened: { newText.text = ""; newText.forceActiveFocus() }
+        onAccepted: {
+            if (newText.text.trim().length > 0)
+                Mgr.newIssue(newText.text)
+        }
+        Controls.TextArea {
+            id: newText
+            anchors.fill: parent
+            placeholderText: qsTr("What do you need?")
+            wrapMode: TextEdit.Wrap
         }
     }
 

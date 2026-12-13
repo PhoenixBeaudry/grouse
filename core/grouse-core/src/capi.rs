@@ -1327,6 +1327,21 @@ pub extern "C" fn grouse_open_thread(h: *mut c_void, label: *const c_char) {
     catch_unwind(AssertUnwindSafe(|| handle(h).core.open_thread(label))).ok();
 }
 
+/// Open (or create) one board item's own chat, an ISSUE chat (`Core::open_issue`). The
+/// reply is `on_thread_ready` with the label `issue-<id>`, like an area chat's.
+#[no_mangle]
+pub extern "C" fn grouse_open_issue(h: *mut c_void, item_id: *const c_char) {
+    let Some(id) = (unsafe { c_param(item_id) }).map(str::to_owned) else { return };
+    catch_unwind(AssertUnwindSafe(|| handle(h).core.open_issue(id))).ok();
+}
+
+/// The + box (`Core::new_issue`): create a board item from `text` and open its chat.
+#[no_mangle]
+pub extern "C" fn grouse_new_issue(h: *mut c_void, text: *const c_char) {
+    let Some(text) = (unsafe { c_param(text) }).map(str::to_owned) else { return };
+    catch_unwind(AssertUnwindSafe(|| handle(h).core.new_issue(text))).ok();
+}
+
 /// The thread label of the conversation on screen ("" when it is not a thread chat),
 /// so a client needs no private copy of the map to know which area it is looking at.
 #[no_mangle]

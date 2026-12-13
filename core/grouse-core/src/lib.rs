@@ -1302,6 +1302,9 @@ struct CoreInner {
     /// refuses after that (`note_params` keys on the row), so this needs no state of its
     /// own beyond the text.
     last_notes: Mutex<std::collections::BTreeMap<String, Vec<crate::tasks::ContextNote>>>,
+    /// The open board rows by id, from the last refresh: what opening an ISSUE chat
+    /// needs (title, area, note) without another round trip.
+    issue_rows: Mutex<std::collections::BTreeMap<String, crate::tasks::IssueRow>>,
 }
 
 /// A file the app wants to attach, read on demand.
@@ -1478,6 +1481,7 @@ impl Core {
                 thread_map: Mutex::new(std::collections::BTreeMap::new()),
                 tasks_refresh_lock: tokio::sync::Mutex::new(()),
                 last_notes: Mutex::new(std::collections::BTreeMap::new()),
+                issue_rows: Mutex::new(std::collections::BTreeMap::new()),
             }),
         });
         let _ = core.inner.self_ref.set(Arc::downgrade(&core));
@@ -1691,38 +1695,65 @@ impl Core {
         if label.is_empty() {
             return;
         }
-        if let Some(id) = self.inner.thread_map.lock().get(&label).cloned() {
-            // The chat exists — but it may still be EMPTY, and an empty thread chat is the
-            // "pre-opened with the context" promise broken: it happens whenever the relay
-            // could not write at mint time, and for every thread that predates the notes.
-            // The relay writes only keys the conversation does not already mention, so this
-            // is safe to repeat — and it is how a thread gains an item it did not have last
-            // time it was opened.
-            self.seed_thread_once(&label);
-            // The structural half: the rows go into the SESSION's prompt, so the thread has
-            // its area even when the record above was never written, or has been
-            // compacted away.
-            let (this_label, this_id) = (label.clone(), id.clone());
-            let this = self.clone();
-            crate::roam::runtime().spawn(async move {
-                this.set_thread_context(&this_label, &this_id).await;
-            });
-            self.inner.listener.on_thread_ready(label, id);
+        let title = crate::tasks::thread_title(&label);
+        let tags = crate::my_day::area_tags(&label);
+        self.open_conversation(label, title, tags);
+    }
+
+    /// Open one board item's own chat (an ISSUE chat), creating it the first time.
+    ///
+    /// It lives in the same label -> conversation map as an area chat, under
+    /// `issue-<id>`, and is answered the same way (`on_thread_ready`). It opens with the
+    /// item's own context: a header naming the item and the tools that act on it, then
+    /// the item's note. An id the last refresh did not hold still opens, with only the
+    /// id to go on.
+    pub fn open_issue(&self, item_id: String) {
+        if !self.assistant_wanted() {
+            return;
+        }
+        let id = item_id.trim().to_string();
+        if id.is_empty() {
+            return;
+        }
+        let row = self.inner.issue_rows.lock().get(&id).cloned().unwrap_or(crate::tasks::IssueRow {
+            id: id.clone(),
+            title: id.clone(),
+            thread: String::new(),
+            note: id.clone(),
+        });
+        let label = crate::tasks::issue_label(&id);
+        self.inner
+            .last_notes
+            .lock()
+            .insert(label.clone(), crate::tasks::issue_notes(&row));
+        let title = crate::tasks::issue_title(&row.title);
+        let tags = crate::my_day::issue_tags(&row);
+        self.open_conversation(label, title, tags);
+    }
+
+    /// The + box: create a board item from `text`, then open its issue chat. The client
+    /// sends `text` as the chat's first message once it opens (`on_thread_ready` with an
+    /// `issue-` label), and the issue chat's context tells the model to file it.
+    pub fn new_issue(&self, text: String) {
+        if !self.assistant_wanted() {
+            return;
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() {
             return;
         }
         let this = self.clone();
         crate::roam::runtime().spawn(async move {
-            let notes = this.inner.last_notes.lock().get(&label).cloned();
-            match this.create_thread(&label, notes.as_deref()).await {
-                Ok(id) => {
-                    this.set_thread_context(&label, &id).await;
-                    this.inner
-                        .listener
-                        .on_thread_ready(label.clone(), id);
-                    this.seed_thread_once(&label);
-                }
-                Err(e) => this.alert(format!("could not open the {label} thread ({e})")),
-            }
+            let reply = this
+                .tasks_call(|wire| crate::tasks::new_item_params(wire, &text))
+                .await;
+            let id = match reply.as_deref().map(crate::tasks::created_item_id) {
+                Ok(Some(id)) => id,
+                Ok(None) => return this.alert("New: the server did not say which item it made"),
+                Err(e) => return this.alert(format!("New: could not add it ({e})")),
+            };
+            this.tasks_refresh_now().await;
+            this.open_issue(id);
         });
     }
 
