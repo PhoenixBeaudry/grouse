@@ -1419,6 +1419,10 @@ Kirigami.Page {
                         // severity (docs/ADVISOR.md).
                         readonly property bool isAdvisor: mdel.messageRole === "advisor"
                         readonly property string advisorSeverity: model.advisorSeverity || ""
+                        // A server card on an agent row (docs/CARDS.md): drawn by
+                        // CardBubble instead of the reply bubble.
+                        readonly property var messageCard: model.card ? model.card : null
+                        readonly property bool isCard: mdel.isAgent && mdel.messageCard !== null
                         readonly property bool isChart: mdel.messageRole === "chart"
                         readonly property bool isMcpApp: mdel.messageRole === "mcpapp"
                         // A file the SERVER shared: the row is a reference, and the card
@@ -1509,6 +1513,7 @@ Kirigami.Page {
                         }
 
                         height: mdel.isUser ? userBubble.implicitHeight
+                             : mdel.isCard ? cardBubble.implicitHeight
                              : mdel.isAgent ? agentBubble.implicitHeight
                              : mdel.isTool ? (toolLoader.item ? toolLoader.item.implicitHeight : 0)
                              : mdel.isToolGroup ? (toolGroupLoader.item ? toolGroupLoader.item.implicitHeight : 0)
@@ -1731,7 +1736,7 @@ Kirigami.Page {
                         // ---------------- agent bubble (left) ----------------
                         Rectangle {
                             id: agentBubble
-                            visible: mdel.isAgent
+                            visible: mdel.isAgent && !mdel.isCard
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.leftMargin: mdel.gap
@@ -2426,6 +2431,18 @@ Kirigami.Page {
                             // No `onOpenRequested` handler on purpose: the card opens its own
                             // enlarged view, so wiring the system viewer here too would open the
                             // picture twice, in two different applications.
+                        }
+
+                        CardBubble {
+                            id: cardBubble
+                            visible: mdel.isCard
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.leftMargin: mdel.gap
+                            width: mdel.agentBubbleW
+                            card: mdel.messageCard || ({})
+                            fallbackText: mdel.messageText
+                            board: Mgr.myDayOpen
                         }
 
                         // ---------------- error banner ----------------

@@ -114,6 +114,8 @@ record_surface!(
     // is the only clock that can place a chat row next to an event from elsewhere
     // (an area timeline's cards and actions).
     created,
+    // A card a server posted into the chat (docs/CARDS.md).
+    card,
 );
 
 record_surface!(
@@ -477,7 +479,7 @@ mod tests {
     #[test]
     fn the_groups_the_checker_knows_are_all_present() {
         for (group, n) in [
-            (ITEM_FIELDS, 17),
+            (ITEM_FIELDS, 18),
             (CALL_FIELDS, 8),
             (STEP_FIELDS, 2),
             (FILE_FIELDS, 5),

@@ -328,25 +328,36 @@ impl Bubble {
                 files,
                 images,
                 ..
-            } => Item {
-                id: uid.clone(),
-                message_id: id.clone(),
-                kind: match role.as_str() {
+            } => {
+                let kind = match role.as_str() {
                     "user" => ItemKind::User,
                     "thought" => ItemKind::Thought,
                     "error" => ItemKind::Error,
                     "advisor" => ItemKind::Advisor,
                     _ => ItemKind::Agent,
-                },
-                detail: detail.clone(),
-                text: text.clone(),
-                seq: *seq,
-                created: *created,
-                attachments: *attachments,
-                files: files.clone(),
-                images: images.clone(),
-                ..empty_item()
-            },
+                };
+                // Only the assistant's own messages carry cards. The store keeps the
+                // full text (cache, merge comparison); the split is a projection.
+                let (text, card) = if kind == ItemKind::Agent {
+                    crate::cards::split(text)
+                } else {
+                    (text.clone(), None)
+                };
+                Item {
+                    id: uid.clone(),
+                    message_id: id.clone(),
+                    kind,
+                    detail: detail.clone(),
+                    text,
+                    seq: *seq,
+                    created: *created,
+                    attachments: *attachments,
+                    files: files.clone(),
+                    images: images.clone(),
+                    card: card.unwrap_or_default(),
+                    ..empty_item()
+                }
+            }
             Bubble::Tool(r, _) if r.file.is_some() => {
                 let file = r.file.clone().expect("guarded by the arm");
                 Item {
@@ -444,6 +455,7 @@ fn empty_item() -> Item {
         images: Vec::new(),
 
         message_id: String::new(),
+        card: String::new(),
     }
 }
 
@@ -1166,7 +1178,9 @@ fn bubble_from_item(it: &Item) -> Option<Bubble> {
                 // here sorted every cache-painted row to the end of a merged
                 // timeline after a reopen.
                 created: it.created,
-                text: it.text.clone(),
+                // A card row was split on the way into the cache; put the block back
+                // so the store holds the message as the server sent it.
+                text: crate::cards::join(&it.text, &it.card),
                 detail: it.detail.clone(),
                 thought: matches!(it.kind, ItemKind::Thought),
                 seq: it.seq,
@@ -4646,6 +4660,7 @@ mod tests {
             files: Vec::new(),
             images: Vec::new(),
             message_id: String::new(),
+            card: String::new(),
         }
     }
 
@@ -4887,6 +4902,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
             },
             Item {
                 created: 0,
@@ -4906,6 +4922,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
             },
             Item {
                 created: 0,
@@ -4921,6 +4938,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
                 calls: vec![
                     ToolCall {
                         id: "t1".into(),
@@ -5169,6 +5187,35 @@ mod tests {
             }
         }
         rows.into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn a_card_message_paints_as_a_card_and_survives_a_cache_paint() {
+        // A server posts a card as an ordinary assistant message (docs/CARDS.md). The
+        // item carries the card and the readable text; a reopen paints the cache and
+        // then merges the replay, and the two copies must compare equal or the card
+        // row would be redrawn (and every tool row after it renumbered) on each open.
+        let card = r#"{"v":1,"type":"update","id":"crd_1","title":"Sam answered","body":"","at":"","items":[{"id":"itm_s","title":"Book the room"}]}"#;
+        let message = format!("Sam answered about the room.\n\n```grouse-card\n{card}\n```");
+        let (l, ops) = listener();
+        let store = TranscriptStore::new(l);
+        store.set_session("s1");
+        store.append_chunk("agent", &message, Some("m_c1"), false);
+        let items = store.rich_transcript();
+        assert_eq!(items[0].card, card);
+        assert_eq!(items[0].text, "Sam answered about the room.");
+
+        store.replace_rich_for_merge(items);
+        // A paint re-stamps positions; the rows as painted are what the client has.
+        let painted = store.rich_transcript();
+        assert_eq!(painted[0].card, card, "the cache paint keeps the card");
+        ops.lock().clear();
+        store.hold_emissions(true);
+        store.append_chunk("agent", &message, Some("m_c1"), false);
+        assert!(!store.end_merge(), "the replay met the cached card");
+        store.release_held_replay();
+        assert_eq!(*ops.lock(), Vec::<String>::new(), "nothing changed, nothing redrawn");
+        assert_eq!(store.rich_transcript(), painted);
     }
 
     #[test]

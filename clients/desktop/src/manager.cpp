@@ -1165,6 +1165,17 @@ void Manager::setDraft(const QString &text)
     emit draftRequested(text);
 }
 
+void Manager::discussItem(const QString &id, const QString &title, const QString &thread)
+{
+    if (!thread.trimmed().isEmpty()) {
+        openThreadChat(thread);
+        setDraft(QString());
+        return;
+    }
+    openAssistant();
+    setDraft(QStringLiteral("About item %1 (%2): ").arg(id, title.left(80)));
+}
+
 void Manager::refreshRecipes()
 {
     m_catalog.refreshRecipes();

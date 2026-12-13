@@ -1527,6 +1527,7 @@ mod tests {
             files: Vec::new(),
             images: Vec::new(),
             message_id: String::new(),
+            card: String::new(),
         }];
         peer.cache.save_transcript(key, &items, "messages:1", true);
         let plan = crate::session::plan_paint(

@@ -35,6 +35,7 @@ uniffi::setup_scaffolding!();
 
 mod advisor;
 mod attachments;
+pub mod cards;
 #[cfg(target_os = "android")]
 mod android_context;
 mod connection;
@@ -397,6 +398,11 @@ pub struct Item {
     /// built from. goose has always sent it; the core simply never read it.
     #[serde(default)]
     pub created: i64,
+    /// `ItemKind::Agent` only: the card this message carries (docs/CARDS.md), as
+    /// compact JSON, or empty. When set, `text` is the message with the card block
+    /// removed. A card names issues by id; it never carries an action.
+    #[serde(default)]
+    pub card: String,
 }
 
 /// The fetch behind [`Core::thread_timeline`].

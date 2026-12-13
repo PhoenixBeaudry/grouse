@@ -1360,6 +1360,7 @@ mod tests {
             files: Vec::new(),
             images: Vec::new(),
             message_id: String::new(),
+            card: String::new(),
             status: String::new(),
             app_key: String::new(),
             calls: Vec::new(),

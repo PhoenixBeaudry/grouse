@@ -538,21 +538,9 @@ Kirigami.Page {
             anchors.fill: parent
             // Sit under the buttons: a click on Done must not also navigate.
             z: -1
-            onClicked: {
-                // A labelled loop opens its THREAD chat, which carries its own opening
-                // line and this area's cards above the transcript — so the composer
-                // stays empty. An unlabelled one has no thread, so it goes to the
-                // assistant and names the ITEM: that line is the only thing telling the
-                // model which loop is meant.
-                if ((card.row.thread || "").length > 0) {
-                    Mgr.openThreadChat(card.row.thread)
-                    Mgr.setDraft("")
-                } else {
-                    Mgr.openAssistant()
-                    Mgr.setDraft("About item " + card.row.id + " ("
-                                 + String(card.row.title || "").substring(0, 80) + "): ")
-                }
-            }
+            // Thread chat for a labelled loop, the assistant with the item named
+            // otherwise (Manager::discussItem).
+            onClicked: Mgr.discussItem(card.row.id, card.row.title || "", card.row.thread || "")
         }
     }
 

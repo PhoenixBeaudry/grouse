@@ -57,6 +57,9 @@ public:
                            //              (`role == "advisor"`), empty everywhere else. Appended
                            //              LAST: the enum's order is part of the vtable the
                            //              delegate reads.
+        CardRole,          // "card"     — a server card on an agent row (docs/CARDS.md):
+                           //              {type,title,body,items:[{id,title}]}; absent
+                           //              on every other row. Appended last, as above.
     };
 
     explicit MessageListModel(QObject *parent = nullptr);
