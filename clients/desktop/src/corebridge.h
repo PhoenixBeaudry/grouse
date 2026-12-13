@@ -93,6 +93,10 @@ public:
         // the label -> session map lives on the server, so both clients converge on
         // the same chat (CONTRACT §3.6).
         void (*grouse_open_thread)(void *h, const char *label);
+        // One board item's own chat (an ISSUE chat), and the + box that creates an item
+        // and opens its chat (ABI 28).
+        void (*grouse_open_issue)(void *h, const char *item_id);
+        void (*grouse_new_issue)(void *h, const char *text);
         char *(*grouse_current_thread_label)(void *h);
         void (*grouse_archive_session)(void *h, const char *id);
         void (*grouse_unarchive_session)(void *h, const char *id);

@@ -1742,8 +1742,12 @@ private fun ThreadPanel(cm: ConnectionManager, label: String) {
     // exists to avoid. The area's cards ARE the point of the thread chat.
     var expanded by remember(label) { mutableStateOf(true) }
     LaunchedEffect(label) { cm.refreshTasks() }
-    val items = cm.openTasks.value.filter { it.thread == label }
-    val tasks = cm.handedTasks.value.filter { it.thread == label }
+    // An issue chat's panel is its one item; an area chat's is every row filed there.
+    val issue = label.startsWith(ISSUE_LABEL_PREFIX)
+    val items = cm.openTasks.value.filter {
+        if (issue) issueLabel(it.id) == label else it.thread == label
+    }
+    val tasks = if (issue) emptyList() else cm.handedTasks.value.filter { it.thread == label }
     if (items.isEmpty() && tasks.isEmpty()) return
     val summary = listOfNotNull(
         items.size.takeIf { n -> n > 0 }?.let { n -> "$n open" },
@@ -1756,7 +1760,7 @@ private fun ThreadPanel(cm: ConnectionManager, label: String) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                threadName(label),
+                if (issue) items.firstOrNull()?.title.orEmpty() else threadName(label),
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,

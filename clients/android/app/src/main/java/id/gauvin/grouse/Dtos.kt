@@ -556,3 +556,13 @@ fun ContextReport.groups(): List<ContextGroup> {
         ContextGroup(cat, inCategory.sumOf { it.tokens }, inCategory)
     }
 }
+
+
+/** The label prefix of an ISSUE chat in the thread map (core `tasks::issue_label`). */
+internal const val ISSUE_LABEL_PREFIX = "issue-"
+
+/** One board item's issue-chat label, spelled exactly as the core and the server spell it:
+ *  lowercase, every run of other characters one `-`. Pure, so it is unit-tested against
+ *  the core's own examples. */
+internal fun issueLabel(itemId: String): String =
+    (ISSUE_LABEL_PREFIX + Regex("[^a-z0-9]+").replace(itemId.trim().lowercase(), "-")).trimEnd('-')

@@ -55,3 +55,27 @@ anyone else, can do nothing a board row could not already do.
 - Desktop: `ui/CardBubble.qml`, from the row's `card` map.
 - A `call` card shows each issue with its actions; `briefing` and `update` list
   their issues, each opening the issue's conversation.
+
+## Organising chats
+
+Chats the assistant owns are tagged when they are created (goose stores `_meta.tags`
+at `session/new` only, filters on them, and does not return them):
+
+| tag | area chat | issue chat |
+|---|---|---|
+| `grouse.project` | `assistant` | `assistant` |
+| `grouse.role` | `area` | `issue` |
+| `grouse.area` | its label | the item's area, when it has one |
+| `grouse.item` | — | the board item's id |
+
+An **issue chat** is one board item's own conversation (`Core::open_issue`). It sits in
+the same server-side label → conversation map as an area chat, under the label
+`issue-<id>` spelled the way the map spells labels (lowercase, every run of other
+characters one `-`; `tasks::issue_label`). It is created the first time it is opened,
+titled `Issue: <title>`, and opens with the item's context: a header naming the item and
+the tools that act on it, then the item's own note.
+
+The **+ box** (`Core::new_issue`) creates a board item from one piece of text (first line
+the title, the whole text the detail), opens its issue chat, and the client sends the
+text as the chat's first message. The issue chat's context tells the model to decide
+what the item is and file it.

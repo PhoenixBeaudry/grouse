@@ -6,6 +6,12 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — a chat per issue, and a + for anything new
+
+- **Android and Linux desktop:** tapping an item on My Day (or on a card) opens that
+  item's own chat, which already knows what it is about. The + on My Day takes one line
+  ("What do you need?"); the assistant adds it to the board, opens its chat and files it.
+
 ### Added — cards in chats
 
 - **Android and Linux desktop:** the server can now post a card into a chat (a morning

@@ -776,6 +776,12 @@ public:
     /// unlabelled one goes to the assistant with the item named, because that line is
     /// the only thing telling the model which loop is meant.
     Q_INVOKABLE void discussItem(const QString &id, const QString &title, const QString &thread);
+    /// The + box: the core creates a board item from `text` and opens its issue chat;
+    /// `text` then goes in as that chat's first message (coreOnThreadReady).
+    Q_INVOKABLE void newIssue(const QString &text);
+    /// One item's issue-chat label, spelled as the core spells it (`issue-` + the id
+    /// lowercased, every run of other characters one `-`).
+    Q_INVOKABLE QString issueLabel(const QString &itemId) const;
     /** The project slug thread chats are filed under — read from the CORE, never
      *  hardcoded: the filing and the list filter that hides them are one rule. */
     Q_INVOKABLE QString assistantProject() const;
@@ -1315,6 +1321,8 @@ private:
     /// CORE when opening it fails (grouse#19) — never by testing it against the
     /// session list, which does not contain thread chats at all.
     QHash<QString, QString> m_threadSessions;
+    /// Text from the + box waiting for its issue chat to open (one at a time).
+    QString m_pendingIssuePrompt;
 
     void setMyDayVisible(bool v);
     /// The always-on thread: a normal chat titled "Assistant", newest wins.

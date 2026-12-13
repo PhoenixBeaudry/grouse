@@ -1167,6 +1167,16 @@ void Manager::setDraft(const QString &text)
 
 void Manager::discussItem(const QString &id, const QString &title, const QString &thread)
 {
+    // Its own ISSUE chat, opened with the item's context by the core; the composer stays
+    // empty because the chat already knows which item it is about.
+    if (m_bridge && m_bridge->isAvailable() && m_bridge->api().grouse_open_issue && !id.isEmpty()) {
+        const QByteArray i = id.toUtf8();
+        closeMyDay();
+        m_bridge->api().grouse_open_issue(m_bridge->handle(), i.constData());
+        setDraft(QString());
+        return;
+    }
+    // An older core library: the area chat, or the assistant with the item named.
     if (!thread.trimmed().isEmpty()) {
         openThreadChat(thread);
         setDraft(QString());
@@ -2166,15 +2176,49 @@ void Manager::fetchFile(const QString &sessionId, const QString &path,
 {
     m_transcript.fetchFile(sessionId, path, name, mime, sha256);
 }
+void Manager::newIssue(const QString &text)
+{
+    const QString t = text.trimmed();
+    if (t.isEmpty() || !m_bridge || !m_bridge->isAvailable() || !m_bridge->api().grouse_new_issue)
+        return;
+    m_pendingIssuePrompt = t;
+    closeMyDay();
+    const QByteArray b = t.toUtf8();
+    m_bridge->api().grouse_new_issue(m_bridge->handle(), b.constData());
+}
+
+QString Manager::issueLabel(const QString &itemId) const
+{
+    QString out = QStringLiteral("issue-");
+    bool dash = false;
+    for (const QChar c : itemId.trimmed().toLower()) {
+        if ((c >= QLatin1Char('a') && c <= QLatin1Char('z')) || (c >= QLatin1Char('0') && c <= QLatin1Char('9'))) {
+            out += c;
+            dash = false;
+        } else if (!dash) {
+            out += QLatin1Char('-');
+            dash = true;
+        }
+    }
+    while (out.endsWith(QLatin1Char('-')))
+        out.chop(1);
+    return out;
+}
+
 void Manager::coreOnThreadReady(const QString &label, const QString &sessionId)
 {
-    Q_UNUSED(label);
     if (sessionId.isEmpty())
         return;
     // Same reason as `openThreadChat`'s fast path: the chat is bound here, by the ordinary
     // opener. The answer can only arrive for a label the mirror did not have — a thread
     // being created — so there is nothing to reconcile beyond opening it.
     openSession(sessionId);
+    // The + box: the item exists and its chat is open, so its text is the first message.
+    if (!m_pendingIssuePrompt.isEmpty() && label.startsWith(QLatin1String("issue-"))) {
+        const QString first = m_pendingIssuePrompt;
+        m_pendingIssuePrompt.clear();
+        dispatchSend(first, {});
+    }
 }
 
 void Manager::coreOnTasks(const QString &json)

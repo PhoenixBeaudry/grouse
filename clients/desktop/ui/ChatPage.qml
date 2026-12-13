@@ -740,8 +740,12 @@ Kirigami.Page {
         const out = []
         if (label.length === 0)
             return out
+        // An issue chat's panel is its one item; an area chat's is every row filed there.
+        const issue = label.indexOf("issue-") === 0
         for (let i = 0; i < rows.length; i++) {
-            if ((rows[i].thread || "") === label)
+            const hit = issue ? Mgr.issueLabel(rows[i].id || "") === label
+                              : (rows[i].thread || "") === label
+            if (hit)
                 out.push(rows[i])
         }
         return out
@@ -1173,7 +1177,9 @@ Kirigami.Page {
                                 anchors.fill: parent
                                 spacing: Theme.spacing.s2
                                 Controls.Label {
-                                    text: Mgr.threadName(threadPanel.label)
+                                    text: threadPanel.label.indexOf("issue-") === 0 && threadPanel.items.length > 0
+                                          ? String(threadPanel.items[0].title || "")
+                                          : Mgr.threadName(threadPanel.label)
                                     textFormat: Text.PlainText
                                     elide: Text.ElideRight
                                     font.weight: Font.DemiBold

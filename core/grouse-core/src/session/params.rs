@@ -230,6 +230,23 @@ pub(crate) fn session_new_params(
     })
 }
 
+/// Merge organising tags into `session/new` params' `_meta.tags`, keeping any already
+/// there (`grouse.project`, `grouse.mode`). Blank keys or values are dropped: a tag
+/// nothing can filter on is worse than none.
+pub(crate) fn add_tags(params: &mut Value, tags: &[(String, String)]) {
+    let Some(meta) = params.get_mut("_meta").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let bag = meta.entry("tags").or_insert_with(|| Value::Object(Map::new()));
+    let Some(bag) = bag.as_object_mut() else { return };
+    for (key, value) in tags {
+        let (key, value) = (key.trim(), value.trim());
+        if !key.is_empty() && !value.is_empty() {
+            bag.insert(key.to_string(), Value::String(value.to_string()));
+        }
+    }
+}
+
 /// A session's project, from a `session/list` entry's `_meta`.
 ///
 /// Column first, tag second, and blank counts as absent in both: a client that sends
