@@ -893,7 +893,7 @@ fn prepared_card(row: &serde_json::Map<String, Value>) -> Option<Value> {
     if text("hash").is_empty() || text("body").is_empty() {
         return None;
     }
-    if !matches!(text("state"), "ready" | "used") {
+    if !matches!(text("state"), "ready" | "used" | "sending") {
         return None;
     }
     let written_from = prepared
@@ -907,8 +907,86 @@ fn prepared_card(row: &serde_json::Map<String, Value>) -> Option<Value> {
         .filter(|(k, _)| PREPARED_FIELDS.contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    card.insert("stale".into(), Value::Bool(latest > written_from));
+    let stale = latest > written_from;
+    card.insert("stale".into(), Value::Bool(stale));
+    // One-tap send (assistant-state `send.py`): who it goes to, from K_ir's record of the
+    // mail, never model text. `can_send` mirrors the server's refusal so the button is
+    // only drawn when a tap would go through; the server checks again on the tap.
+    if let Some(env) = prepared.get("send").and_then(Value::as_object) {
+        let list = |key: &str| -> String {
+            env.get(key)
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                .unwrap_or_default()
+        };
+        let to = list("to");
+        let subject = env.get("subject").and_then(Value::as_str).unwrap_or("");
+        let can_send = !to.is_empty()
+            && text("kind") == "reply"
+            && matches!(text("state"), "ready" | "used")
+            && !stale
+            && !has_blank(text("body"));
+        card.insert(
+            "send".into(),
+            json!({ "to": to, "cc": list("cc"), "subject": subject }),
+        );
+        card.insert("can_send".into(), Value::Bool(can_send));
+    }
     Some(Value::Object(card))
+}
+
+/// A blank left for him to fill, as the server spots it: `[` then 1-80 characters
+/// with no `]` or newline, then `]`. A draft with one is copy-only.
+fn has_blank(body: &str) -> bool {
+    let mut rest = body;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find([']', '\n']) {
+            if after.as_bytes()[close] == b']' && (1..=80).contains(&after[..close].chars().count()) {
+                return true;
+            }
+        }
+        rest = after;
+    }
+    false
+}
+
+/// The one action a Send tap may run: assistant-state's `state_prepared(send)` answers
+/// with it, and the core runs nothing else. The allow-list is here, in the client, so a
+/// server answer naming any other tool is refused rather than executed.
+pub(crate) const SEND_EXTENSION: &str = "nextcloud";
+pub(crate) const SEND_TOOL: &str = "nextcloud__nc_mail_send_message";
+
+/// `_goose/unstable/tools/call` params for the action in a `state_prepared(send)` reply,
+/// or why it will not be run.
+pub(crate) fn send_call_params(wire: &str, reply: &str) -> Result<Value, String> {
+    let parsed: Value = serde_json::from_str(reply).map_err(|_| "the server's answer was not JSON".to_string())?;
+    let action = parsed.get("action").ok_or_else(|| "the server returned no send action".to_string())?;
+    let extension = action.get("extensionName").and_then(Value::as_str).unwrap_or("");
+    let name = action.get("name").and_then(Value::as_str).unwrap_or("");
+    if extension != SEND_EXTENSION || name != SEND_TOOL {
+        return Err(format!("refusing to run {name:?}: only the mail send tool may run from a tap"));
+    }
+    let arguments = action
+        .get("arguments")
+        .filter(|a| a.is_object())
+        .ok_or_else(|| "the send action had no arguments".to_string())?;
+    Ok(json!({
+        "sessionId": wire,
+        "extensionName": SEND_EXTENSION,
+        "name": SEND_TOOL,
+        "arguments": arguments,
+    }))
+}
+
+/// The client's report on a send it ran: `sent`, or `send_failed` with the error.
+pub(crate) fn send_report_params(wire: &str, id: &str, content: &str, error: Option<&str>) -> Value {
+    let mut args = json!({ "id": id, "content": content, "verdict": "sent" });
+    if let Some(e) = error {
+        args["verdict"] = json!("send_failed");
+        args["error"] = json!(e.chars().take(300).collect::<String>());
+    }
+    tool_params(wire, "state_prepared", args)
 }
 
 /// `thread` is a LABEL on the server since schema v3 (2026-10-29): one nullable
@@ -1247,6 +1325,54 @@ mod tests {
         assert!(card.get("basis").is_none());
         assert!(card.get("provenance").is_none());
         assert!(got["open"][0].get("meta").is_none());
+    }
+
+    #[test]
+    fn a_reply_with_an_envelope_carries_who_it_goes_to_and_whether_send_is_offered() {
+        let row = |body: &str, latest: &str| {
+            let raw = format!(
+                r#"[{{"id":"itm_s","title":"t","last_evidence":"{latest}",
+                "meta":{{"prepared":{{"kind":"reply","title":"A reply","body":{body:?},"hash":"h",
+                "state":"ready","basis":{{"last_evidence":"2026-12-01T10:00:00Z"}},
+                "send":{{"account_id":3,"to":["pat@lab.example"],"cc":["sam@lab.example"],
+                "subject":"Re: Pixel size","references":"<m1>"}}}}}}}}]"#
+            );
+            let got: Value = serde_json::from_str(&envelope(Ok(raw), Ok("[]".into()), Ok("[]".into()))).unwrap();
+            got["open"][0]["prepared"].clone()
+        };
+        let card = row("Hi Pat,\n\nIt is 0.83.", "2026-12-01T10:00:00Z");
+        assert_eq!(card["send"]["to"], "pat@lab.example");
+        assert_eq!(card["send"]["cc"], "sam@lab.example");
+        assert_eq!(card["send"]["subject"], "Re: Pixel size");
+        assert_eq!(card["can_send"], true);
+        assert!(card["send"].get("references").is_none());
+        assert_eq!(row("It is [which one?].", "2026-12-01T10:00:00Z")["can_send"], false);
+        assert_eq!(row("It is 0.83.", "2026-12-03T10:00:00Z")["can_send"], false);
+    }
+
+    #[test]
+    fn only_the_mail_send_tool_runs_from_a_tap() {
+        let ok = r#"{"action":{"extensionName":"nextcloud","name":"nextcloud__nc_mail_send_message",
+            "arguments":{"account_id":3,"to":"[]","subject":"Re: x","body":"b"}}}"#;
+        let params = send_call_params("w1", ok).unwrap();
+        assert_eq!(params["sessionId"], "w1");
+        assert_eq!(params["name"], SEND_TOOL);
+        assert_eq!(params["arguments"]["account_id"], 3);
+        let other = r#"{"action":{"extensionName":"developer","name":"developer__shell",
+            "arguments":{"command":"rm -rf /"}}}"#;
+        assert!(send_call_params("w1", other).is_err());
+        assert!(send_call_params("w1", r#"{"prepared":{}}"#).is_err());
+        assert!(send_call_params("w1", "not json").is_err());
+        let failed = send_report_params("w1", "itm", "h", Some("503"));
+        assert_eq!(failed["arguments"]["verdict"], "send_failed");
+        assert_eq!(send_report_params("w1", "itm", "h", None)["arguments"]["verdict"], "sent");
+    }
+
+    #[test]
+    fn a_blank_is_spotted_as_the_server_spots_it() {
+        assert!(has_blank("It is [which dataset?]."));
+        assert!(!has_blank("It is done."));
+        assert!(!has_blank("A [] pair and a [line\nbreak]."));
     }
 
     #[test]

@@ -2151,6 +2151,19 @@ void Manager::answerDecision(const QString &id, const QString &option)
     });
 }
 
+void Manager::sendPrepared(const QString &id, const QString &hash)
+{
+    if (!m_bridge || !m_bridge->isAvailable() || !m_bridge->api().grouse_prepared_send
+        || id.isEmpty() || hash.isEmpty())
+        return;
+    qInfo().noquote() << "Manager: sending the prepared reply on" << id;
+    const QByteArray i = id.toUtf8();
+    const QByteArray c = hash.toUtf8();
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    runOnCore([api, h, i, c] { api.grouse_prepared_send(h, i.constData(), c.constData()); });
+}
+
 void Manager::decidePrepared(const QString &id, const QString &hash, const QString &verdict)
 {
     if (!m_bridge || !m_bridge->isAvailable() || !m_bridge->api().grouse_prepared_decide

@@ -2532,6 +2532,13 @@ class ConnectionManager private constructor(context: Context) {
     /** What the user did with a row's prepared work: `used` (it was copied) or
      *  `dismissed`. [hash] is the hash of the text the card showed; the server refuses a
      *  verdict on any other version. The row itself stays open either way. */
+    /** The Send tap on a drafted reply, after the card's confirmation: the core checks
+     *  with assistant-state, runs the one mail action and reports back. */
+    fun sendPrepared(id: String, hash: String) {
+        runCatching { android.util.Log.i("GrouseCore", "sending the prepared reply on $id") }
+        io { core.preparedSend(id, hash) }
+    }
+
     fun decidePrepared(id: String, hash: String, verdict: String) {
         io { core.preparedDecide(id, hash, verdict) }
     }

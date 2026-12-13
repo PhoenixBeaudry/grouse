@@ -6,6 +6,14 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — send a drafted reply
+
+- **Android and Linux desktop:** a reply the assistant drafted can be sent from the app.
+  Send is offered only when the draft is current, has no blanks left to fill and answers
+  a real person's mail. One confirmation shows who it goes to (taken from the mail it
+  answers, never from the draft) before anything is sent. After it is sent, the item
+  shows as waiting on them.
+
 ### Added — a chat per issue, and a + for anything new
 
 - **Android and Linux desktop:** tapping an item on My Day (or on a card) opens that

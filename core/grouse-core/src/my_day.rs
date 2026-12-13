@@ -438,3 +438,61 @@ pub(crate) fn issue_tags(row: &crate::tasks::IssueRow) -> Vec<(String, String)> 
     }
     tags
 }
+
+impl Core {
+    /// `prepared_send`'s body: ask, run the one allowed action, report.
+    pub(crate) async fn run_prepared_send(&self, id: &str, content: &str) {
+        let reply = match self
+            .tasks_call(|wire| crate::tasks::prepared_params(wire, id, content, "send"))
+            .await
+        {
+            Ok(reply) => reply,
+            Err(e) => {
+                self.alert(format!("Not sent: {e}"));
+                return;
+            }
+        };
+        let (conn, wire) = match self.tasks_wire().await {
+            Ok(found) => found,
+            Err(e) => {
+                self.report_send(id, content, &e).await;
+                return;
+            }
+        };
+        let params = match crate::tasks::send_call_params(&wire, &reply) {
+            Ok(params) => params,
+            Err(e) => {
+                self.report_send(id, content, &e).await;
+                return;
+            }
+        };
+        eprintln!("[prepared-send] {id}: running the mail send action");
+        let outcome = crate::session::request(conn.as_ref(), "_goose/unstable/tools/call", params).await;
+        let error = match &outcome {
+            Ok(value) if crate::tasks::is_error(value) => Some(crate::tasks::content_text(value)),
+            Ok(_) => None,
+            Err(e) => Some(e.to_string()),
+        };
+        match error {
+            None => {
+                if let Err(e) = self
+                    .tasks_call(|wire| crate::tasks::send_report_params(wire, id, content, None))
+                    .await
+                {
+                    // The mail went; only the bookkeeping failed. Say so plainly rather
+                    // than inviting a second tap that would send it twice.
+                    self.alert(format!("Sent, but the board was not updated ({e})"));
+                }
+            }
+            Some(e) => self.report_send(id, content, &e).await,
+        }
+    }
+
+    async fn report_send(&self, id: &str, content: &str, error: &str) {
+        eprintln!("[prepared-send] {id}: not sent: {error}");
+        let _ = self
+            .tasks_call(|wire| crate::tasks::send_report_params(wire, id, content, Some(error)))
+            .await;
+        self.alert(format!("Not sent: {error}"));
+    }
+}

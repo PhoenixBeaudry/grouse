@@ -23,6 +23,7 @@ private slots:
     void artifactsArePathsAndBareStrings();
     void theThreadMapComesFromTheEnvelope();
     void preparedWorkNeedsItsTextAndItsHash();
+    void aSendableReplyNamesWhoItGoesTo();
 
     // ---- due dates -------------------------------------------------------
     void dueLabel_countsForwardFromToday();
@@ -144,6 +145,23 @@ void TestMyDay::preparedWorkNeedsItsTextAndItsHash()
     QVERIFY(p.value("oddRequest").toBool());
     for (int i = 1; i < 4; ++i)
         QVERIFY(!lists.open.at(i).toMap().contains("prepared"));
+    QVERIFY(!p.value("canSend").toBool());
+}
+
+void TestMyDay::aSendableReplyNamesWhoItGoesTo()
+{
+    const auto lists = MyDay::parse(QStringLiteral(R"({"open": [
+      {"id": "itm_s", "title": "Pat asked for the pixel size",
+       "prepared": {"kind": "reply", "title": "A reply", "body": "Hi Pat", "hash": "h",
+                    "state": "ready", "can_send": true,
+                    "send": {"to": "pat@lab.example", "cc": "sam@lab.example",
+                             "subject": "Re: Pixel size"}}}
+    ]})"));
+    const QVariantMap p = lists.open.at(0).toMap().value("prepared").toMap();
+    QVERIFY(p.value("canSend").toBool());
+    QCOMPARE(p.value("sendTo").toString(), QStringLiteral("pat@lab.example"));
+    QCOMPARE(p.value("sendCc").toString(), QStringLiteral("sam@lab.example"));
+    QCOMPARE(p.value("sendSubject").toString(), QStringLiteral("Re: Pixel size"));
 }
 
 void TestMyDay::theThreadMapComesFromTheEnvelope()

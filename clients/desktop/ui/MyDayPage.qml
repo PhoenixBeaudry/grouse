@@ -327,6 +327,9 @@ Kirigami.Page {
         }
     }
 
+    /// Send confirms once, naming who it goes to: a sent mail cannot be taken back.
+    SendDialog { id: sendDialog; anchors.centerIn: parent }
+
     /// The + box: one line of text, filed by the assistant in the issue chat it opens.
     Controls.Dialog {
         id: newDialog
@@ -446,6 +449,7 @@ Kirigami.Page {
                                          : card.prepared.kind === "options" ? qsTr("Options")
                                          : qsTr("Prepared")]
                             if (card.prepared.state === "used") parts.push(qsTr("copied"))
+                            if (card.prepared.state === "sending") parts.push(qsTr("sending…"))
                             if (card.prepared.stale) parts.push(qsTr("written before the latest news"))
                             return parts.join(" · ")
                         }
@@ -491,6 +495,13 @@ Kirigami.Page {
                             text: card.preparedExpanded ? qsTr("Show less") : qsTr("Show all")
                             flat: true
                             onClicked: card.preparedExpanded = !card.preparedExpanded
+                        }
+                        Controls.Button {
+                            objectName: "myDayPreparedSend"
+                            visible: card.prepared !== null && card.prepared.canSend === true
+                            text: qsTr("Send…")
+                            flat: true
+                            onClicked: sendDialog.ask(card.row.id, card.prepared)
                         }
                         Controls.Button {
                             objectName: "myDayPreparedCopy"

@@ -290,7 +290,10 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                                     modifier = nested,
                                     onDone = { closing = t; closeState = "done"; closeNote = "" },
                                     onAnswer = { option -> cm.answerDecision(t.id, option) },
-                                    onPrepared = { p, verdict -> cm.decidePrepared(t.id, p.hash, verdict) },
+                                    onPrepared = { p, verdict ->
+                                    if (verdict == "send") cm.sendPrepared(t.id, p.hash)
+                                    else cm.decidePrepared(t.id, p.hash, verdict)
+                                },
                                     onDrop = { closing = t; closeState = "dropped"; closeNote = "" },
                                     onSnooze = {
                                         // Snooze to tomorrow morning, not "+24h": the point is
@@ -729,6 +732,27 @@ internal fun TaskRow(
 @Composable
 private fun PreparedBlock(p: Prepared, actions: Boolean, onVerdict: (String) -> Unit) {
     var expanded by rememberSaveable(p.hash) { mutableStateOf(false) }
+    // Send confirms once, naming who it goes to: a sent mail cannot be taken back.
+    var confirming by remember { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Send this reply?") },
+            text = {
+                Column {
+                    Text("To: ${p.sendTo}", style = MaterialTheme.typography.bodySmall)
+                    if (p.sendCc.isNotBlank()) Text("Cc: ${p.sendCc}", style = MaterialTheme.typography.bodySmall)
+                    Text(p.sendSubject, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(p.body, style = MaterialTheme.typography.bodySmall, maxLines = 12, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirming = false; onVerdict("send") }) { Text("Send") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+        )
+    }
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
     Surface(
@@ -762,6 +786,12 @@ private fun PreparedBlock(p: Prepared, actions: Boolean, onVerdict: (String) -> 
             )
             if (actions) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (p.canSend) {
+                        TextButton(
+                            onClick = { confirming = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("Send") }
+                    }
                     TextButton(
                         onClick = {
                             clip.setText(AnnotatedString(p.body))

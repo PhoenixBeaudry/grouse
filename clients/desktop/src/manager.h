@@ -732,6 +732,9 @@ public:
     /** What the user did with a row's prepared work: `used` or `dismissed`, quoting the
      *  hash of the text the card showed (assistant-state `state_prepared`). The row
      *  stays open; the core refreshes the board. */
+    /// The Send tap on a drafted reply (after the UI's confirmation): the core checks
+    /// with assistant-state, runs the one mail action and reports back.
+    Q_INVOKABLE void sendPrepared(const QString &id, const QString &hash);
     Q_INVOKABLE void decidePrepared(const QString &id, const QString &hash,
                                     const QString &verdict);
     /** Whether the user has already confirmed images are OK for this model (the
