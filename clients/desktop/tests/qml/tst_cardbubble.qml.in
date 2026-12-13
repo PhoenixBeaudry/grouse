@@ -32,8 +32,9 @@ TestCase {
         }
     }
 
-    // A control with this text, wherever it is; `visible` is checked by the caller so a
-    // failure says WHICH half went wrong.
+    // A control with this text, wherever it is. `visible` cannot be asserted here: outside
+    // a shown window it reports effective visibility, which is false either way (see
+    // tst_attachmentcard), so the tests read the inputs the visibility binds to instead.
     function findControl(item, text) {
         if (!item)
             return null
@@ -46,6 +47,18 @@ TestCase {
                 return hit
         }
         return null
+    }
+
+    function entries(item, out) {
+        out = out || []
+        if (!item)
+            return out
+        if (item.objectName === "cardEntry")
+            out.push(item)
+        const kids = item.children || []
+        for (let i = 0; i < kids.length; i++)
+            entries(kids[i], out)
+        return out
     }
 
     readonly property var board: [
@@ -61,12 +74,14 @@ TestCase {
             board: tc.board,
         })
         wait(20)
-        compare(b.rowFor("itm_d").title, "Pick a date")
-        const option = findControl(b, "Tuesday")
-        verify(option !== null, "the open decision's option was never created")
-        verify(option.visible, "the open decision's option is hidden")
-        const done = findControl(b, "Done")
-        verify(done === null || !done.visible, "a decision is answered by its options, not Done")
+        const rows = entries(b)
+        compare(rows.length, 2)
+        // The open decision: buttons drawn, and they are its options, not Done.
+        verify(rows[0].actionable, "the open issue has no buttons")
+        verify(rows[0].answering, "the decision is not offered as its options")
+        verify(findControl(b, "Tuesday") !== null, "the open decision's option was never created")
+        // The issue that left the board: nothing to press.
+        verify(!rows[1].actionable, "a closed issue still has buttons")
     }
 
     function test_a_briefing_lists_issues_without_actions() {
@@ -76,8 +91,9 @@ TestCase {
             board: tc.board,
         })
         wait(20)
-        const done = findControl(b, "Done")
-        verify(done === null || !done.visible, "a briefing has no row actions")
+        const rows = entries(b)
+        compare(rows.length, 1)
+        verify(!rows[0].actionable, "a briefing has no row actions")
         compare(b.heading, "This morning")
         compare(b.bodyText, "One thing.")
     }

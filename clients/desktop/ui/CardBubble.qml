@@ -86,6 +86,11 @@ Rectangle {
                 readonly property var prepared: entry.row && entry.row.prepared
                                                 && entry.row.prepared.hash !== undefined
                                                 ? entry.row.prepared : null
+                /// Buttons are drawn for this issue: a call card, and the issue is still open.
+                readonly property bool actionable: root.isCall && entry.row !== null
+                /// The issue is an open decision, answered by its options instead of Done.
+                readonly property bool answering: entry.decision !== null && entry.decision.state === "open"
+                objectName: "cardEntry"
                 Layout.fillWidth: true
                 spacing: Theme.spacing.half
 
@@ -128,12 +133,11 @@ Rectangle {
                     renderType: Text.NativeRendering
                 }
                 RowLayout {
-                    visible: root.isCall && entry.row !== null
+                    visible: entry.actionable
                     Layout.alignment: Qt.AlignRight
                     spacing: Theme.spacing.half
                     Repeater {
-                        model: entry.decision && entry.decision.state === "open"
-                               ? entry.decision.options : []
+                        model: entry.answering ? entry.decision.options : []
                         delegate: Controls.Button {
                             text: modelData.label
                             flat: true
@@ -156,13 +160,13 @@ Rectangle {
                         onClicked: Mgr.decidePrepared(entry.row.id, entry.prepared.hash, "dismissed")
                     }
                     Controls.Button {
-                        visible: !(entry.decision && entry.decision.state === "open")
+                        visible: !entry.answering
                         text: qsTr("Done")
                         flat: true
                         onClicked: Mgr.closeTask(entry.row.id, "done", "done from a card")
                     }
                     Controls.Button {
-                        visible: !(entry.decision && entry.decision.state === "open")
+                        visible: !entry.answering
                         text: qsTr("Snooze")
                         flat: true
                         onClicked: Mgr.snoozeTaskToMorning(entry.row.id)
