@@ -108,6 +108,7 @@ qt_add_resources(grouse-desktop "app"
         ui/AttachmentCard.qml
         ui/FileCard.qml
         ui/CardBubble.qml
+        ui/SendDialog.qml
         ui/ImageCard.qml
         ui/AppView.qml
         ui/ConnectDialog.qml

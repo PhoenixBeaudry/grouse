@@ -3192,6 +3192,22 @@ impl Core {
         });
     }
 
+    /// The Send tap on a drafted reply: assistant-state checks the text is current and
+    /// complete and answers with the one mail action; the core runs it on the hidden
+    /// session (only the allow-listed tool, `tasks::send_call_params`) and reports the
+    /// outcome back, which marks the row as waiting on them or puts the draft back.
+    /// `to` and `cc` are the recipients the confirmation showed; the action must match.
+    pub fn prepared_send(&self, id: String, content: String, to: String, cc: String) {
+        if !self.assistant_wanted() {
+            return;
+        }
+        let this = self.clone();
+        crate::roam::runtime().spawn(async move {
+            this.run_prepared_send(&id, &content, &to, &cc).await;
+            this.tasks_refresh_now().await;
+        });
+    }
+
     /// One tap on a decision card: which option Colin chose.
     ///
     /// The answer is recorded in assistant-state (the question is an item, and it

@@ -84,6 +84,12 @@ QVariantMap itemRow(const QJsonObject &o)
                 {"state", p.value(QLatin1String("state")).toString(QLatin1String("ready"))},
                 {"stale", p.value(QLatin1String("stale")).toBool()},
                 {"oddRequest", p.value(QLatin1String("odd_request")).toBool()},
+                // One-tap send: who it goes to (K_ir's record of the mail, never model
+                // text) and whether the Send button is offered at all.
+                {"canSend", p.value(QLatin1String("can_send")).toBool()},
+                {"sendTo", p.value(QLatin1String("send")).toObject().value(QLatin1String("to")).toString()},
+                {"sendCc", p.value(QLatin1String("send")).toObject().value(QLatin1String("cc")).toString()},
+                {"sendSubject", p.value(QLatin1String("send")).toObject().value(QLatin1String("subject")).toString()},
             };
         }
     }

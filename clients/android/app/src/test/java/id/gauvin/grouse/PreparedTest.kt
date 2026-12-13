@@ -49,6 +49,21 @@ class PreparedTest {
     }
 
     @Test
+    fun `a sendable reply names who it goes to`() {
+        val p = parse(
+            """{"kind":"reply","body":"Hi Pat","hash":"h","can_send":true,
+               "send":{"to":"pat@lab.example","cc":"sam@lab.example","subject":"Re: Pixel size"}}""",
+        )!!
+        assertTrue(p.canSend)
+        assertEquals("pat@lab.example", p.sendTo)
+        assertEquals("sam@lab.example", p.sendCc)
+        assertEquals("Re: Pixel size", p.sendSubject)
+        val plain = parse("""{"kind":"reply","body":"b","hash":"h"}""")!!
+        assertEquals(false, plain.canSend)
+        assertEquals("", plain.sendTo)
+    }
+
+    @Test
     fun `the label says what it is and what became of it`() {
         fun label(kind: String, state: String = "ready", stale: Boolean = false) =
             preparedLabel(Prepared(kind = kind, title = "", body = "b", hash = "h", state = state, stale = stale))
@@ -57,6 +72,7 @@ class PreparedTest {
         assertEquals("Options", label("options"))
         assertEquals("Prepared", label("something-new"))
         assertEquals("Draft reply · copied", label("reply", state = "used"))
+        assertEquals("Draft reply · sending…", label("reply", state = "sending"))
         assertEquals("Options · written before the latest news", label("options", stale = true))
     }
 }

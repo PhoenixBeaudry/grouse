@@ -118,6 +118,7 @@ bool CoreBridge::resolve()
     RESOLVE(grouse_open_thread);
     RESOLVE(grouse_open_issue);
     RESOLVE(grouse_new_issue);
+    RESOLVE(grouse_prepared_send);
     RESOLVE(grouse_current_thread_label);
     RESOLVE(grouse_archive_session);
     RESOLVE(grouse_unarchive_session);
@@ -233,7 +234,8 @@ bool CoreBridge::resolve()
     // ABI 21 adds four config-editor intents (read-all, read/upsert/remove with
     // a secret flag); the on_config_value listener slot is unchanged.
     // ABI 28 adds grouse_open_issue and grouse_new_issue (issue chats, the + box).
-    static constexpr unsigned kExpectedAbiVersion = 28;
+    // ABI 29 adds grouse_prepared_send (one-tap send of a drafted reply).
+    static constexpr unsigned kExpectedAbiVersion = 29;
     if (!a.grouse_abi_version) {
         qWarning() << "CoreBridge: core library predates the ABI version symbol; refusing it";
         return false;
@@ -247,7 +249,7 @@ bool CoreBridge::resolve()
     // left an otherwise accepted .so one NULL call away from a crash (the first
     // user of an unchecked Q_INVOKABLE). The size assertion makes a future
     // member without a REQUIRE line a build error instead of a runtime gap.
-    static_assert(sizeof(AimsApi) / sizeof(void (*)()) == 124,
+    static_assert(sizeof(AimsApi) / sizeof(void (*)()) == 125,
                   "AimsApi gained a symbol: add it to the resolve + REQUIRE lists");
     QStringList missing;
 #define REQUIRE(name) do { if (!a.name) missing << QStringLiteral(#name); } while (0)
@@ -257,7 +259,7 @@ bool CoreBridge::resolve()
     REQUIRE(grouse_open_session); REQUIRE(grouse_refresh_session); REQUIRE(grouse_list_sessions); REQUIRE(grouse_load_cached_transcript);
     REQUIRE(grouse_flush_caches); REQUIRE(grouse_send_prompt); REQUIRE(grouse_send_prompt_with_paths); REQUIRE(grouse_fetch_file);
     REQUIRE(grouse_cancel); REQUIRE(grouse_set_config_option); REQUIRE(grouse_rename_session); REQUIRE(grouse_open_thread);
-    REQUIRE(grouse_open_issue); REQUIRE(grouse_new_issue);
+    REQUIRE(grouse_open_issue); REQUIRE(grouse_new_issue); REQUIRE(grouse_prepared_send);
     REQUIRE(grouse_current_thread_label); REQUIRE(grouse_archive_session); REQUIRE(grouse_unarchive_session); REQUIRE(grouse_delete_session);
     REQUIRE(grouse_respond_permission); REQUIRE(grouse_status); REQUIRE(grouse_ready); REQUIRE(grouse_connected);
     REQUIRE(grouse_set_features); REQUIRE(grouse_features); REQUIRE(grouse_set_assistant_stack); REQUIRE(grouse_assistant_stack); REQUIRE(grouse_set_run_summaries); REQUIRE(grouse_set_image_rescale); REQUIRE(grouse_image_rescale); REQUIRE(grouse_tasks_refresh);

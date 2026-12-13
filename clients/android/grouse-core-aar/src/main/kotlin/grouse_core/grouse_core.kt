@@ -1117,6 +1117,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_prepared_decide(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_prepared_send(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_core_ready(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_refresh_session(
@@ -1501,6 +1503,8 @@ internal object UniffiLib {
     external fun uniffi_grouse_core_fn_method_core_open_thread(`ptr`: Long,`label`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_prepared_decide(`ptr`: Long,`id`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`verdict`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_prepared_send(`ptr`: Long,`id`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,`cc`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1942,6 +1946,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_prepared_decide() and 0xFFFF) != 4108) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_prepared_send() and 0xFFFF) != 55489) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_ready() and 0xFFFF) != 64347) {
@@ -3207,6 +3214,15 @@ public interface CoreInterface {
     fun `preparedDecide`(`id`: kotlin.String, `content`: kotlin.String, `verdict`: kotlin.String)
     
     /**
+     * The Send tap on a drafted reply: assistant-state checks the text is current and
+     * complete and answers with the one mail action; the core runs it on the hidden
+     * session (only the allow-listed tool, `tasks::send_call_params`) and reports the
+     * outcome back, which marks the row as waiting on them or puts the draft back.
+     * `to` and `cc` are the recipients the confirmation showed; the action must match.
+     */
+    fun `preparedSend`(`id`: kotlin.String, `content`: kotlin.String, `to`: kotlin.String, `cc`: kotlin.String)
+    
+    /**
      * `ready` ⇔ an open session id exists (CONTRACT §4).
      */
     fun `ready`(): kotlin.Boolean
@@ -4389,6 +4405,29 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         FfiConverterString.lower(`id`),
         FfiConverterString.lower(`content`),
         FfiConverterString.lower(`verdict`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The Send tap on a drafted reply: assistant-state checks the text is current and
+     * complete and answers with the one mail action; the core runs it on the hidden
+     * session (only the allow-listed tool, `tasks::send_call_params`) and reports the
+     * outcome back, which marks the row as waiting on them or puts the draft back.
+     * `to` and `cc` are the recipients the confirmation showed; the action must match.
+     */override fun `preparedSend`(`id`: kotlin.String, `content`: kotlin.String, `to`: kotlin.String, `cc`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_prepared_send(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`content`),
+        FfiConverterString.lower(`to`),
+        FfiConverterString.lower(`cc`),_status)
 }
     }
     

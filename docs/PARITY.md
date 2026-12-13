@@ -251,6 +251,7 @@ excluded = 33
 | `ui.chat-card` | yes: Cards.kt#fun CardRow | yes: ui/CardBubble.qml#function rowFor |
 | `ui.issue-chat` | yes: ConnectionManager.kt#core.openIssue | yes: src/manager.cpp#grouse_open_issue |
 | `ui.new-issue` | yes: MyDayScreen.kt#cm.newIssue | yes: ui/MyDayPage.qml#Mgr.newIssue |
+| `ui.prepared-send` | yes: MyDayScreen.kt#onVerdict("send") | yes: ui/SendDialog.qml#Mgr.sendPrepared |
 | `ui.ca-cert` | yes: ConnectScreens.kt#cm.store.caCertPem | yes: ui/SettingsDialog.qml#caCertDialog |
 | `ui.drawer-search` | yes: Drawer.kt#fun DrawerSearchField | yes: ui/main.qml#Mgr.sessionsModel.setFilter |
 | `ui.vision-warning` | yes: ChatScreen.kt#showVisionWarn = true | yes: ui/ChatPage.qml#visionWarnDialog.open() |

@@ -145,6 +145,12 @@ Rectangle {
                         }
                     }
                     Controls.Button {
+                        visible: entry.prepared !== null && entry.prepared.canSend === true
+                        text: qsTr("Send…")
+                        flat: true
+                        onClicked: sendDialog.ask(entry.row.id, entry.prepared)
+                    }
+                    Controls.Button {
                         visible: entry.prepared !== null
                         text: qsTr("Copy")
                         flat: true
@@ -175,4 +181,6 @@ Rectangle {
             }
         }
     }
+
+    SendDialog { id: sendDialog; parent: Controls.Overlay.overlay; anchors.centerIn: parent }
 }

@@ -13,9 +13,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * thing done, or the choices with what each costs (assistant-state `meta.prepared`,
  * lifted to a top-level `prepared` by the core's projection in `tasks.rs`).
  *
- * It is text for the user to use. Nothing here sends it: the card copies it, and records
- * that it was used or dismissed against [hash], the hash of exactly this text. The server
- * refuses a verdict that quotes any other version.
+ * It is text for the user to use: the card copies it, and records that it was used or
+ * dismissed against [hash], the hash of exactly this text. A drafted reply the server can
+ * address ([canSend]) can also be sent, after one confirmation naming [sendTo]; the server
+ * refuses any verdict that quotes another version of the text.
  */
 data class Prepared(
     /** `reply` | `steps` | `options`. */
@@ -29,6 +30,12 @@ data class Prepared(
     val stale: Boolean = false,
     /** The mail it was written from asked for something other than an answer. */
     val oddRequest: Boolean = false,
+    /** Send is offered: a current, complete reply with a recipient (core `can_send`). */
+    val canSend: Boolean = false,
+    /** Who a sent reply goes to, from K_ir's record of the mail, never model text. */
+    val sendTo: String = "",
+    val sendCc: String = "",
+    val sendSubject: String = "",
 )
 
 /** The prepared work a row carries, or null. A card needs the text and the hash a verdict
@@ -40,6 +47,7 @@ internal fun preparedFrom(el: JsonElement?): Prepared? {
     val body = text("body")
     val hash = text("hash")
     if (body.isBlank() || hash.isBlank()) return null
+    val send = p["send"] as? JsonObject
     return Prepared(
         kind = text("kind"),
         title = text("title"),
@@ -48,6 +56,10 @@ internal fun preparedFrom(el: JsonElement?): Prepared? {
         state = text("state").ifBlank { "ready" },
         stale = p["stale"]?.jsonPrimitive?.booleanOrNull ?: false,
         oddRequest = p["odd_request"]?.jsonPrimitive?.booleanOrNull ?: false,
+        canSend = p["can_send"]?.jsonPrimitive?.booleanOrNull ?: false,
+        sendTo = send?.get("to")?.jsonPrimitive?.contentOrNull.orEmpty(),
+        sendCc = send?.get("cc")?.jsonPrimitive?.contentOrNull.orEmpty(),
+        sendSubject = send?.get("subject")?.jsonPrimitive?.contentOrNull.orEmpty(),
     )
 }
 
@@ -62,6 +74,7 @@ internal fun preparedLabel(p: Prepared): String {
     return listOfNotNull(
         what,
         "copied".takeIf { p.state == "used" },
+        "sending…".takeIf { p.state == "sending" },
         "written before the latest news".takeIf { p.stale },
     ).joinToString(" · ")
 }

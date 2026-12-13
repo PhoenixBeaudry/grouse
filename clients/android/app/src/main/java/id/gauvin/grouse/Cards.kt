@@ -96,7 +96,10 @@ internal fun CardRow(cm: ConnectionManager, card: ChatCard, text: String, toChat
                         onDrop = { cm.closeTask(t.id, "dropped", "not real, from a card") },
                         onSnooze = { cm.snoozeTask(t.id, nextMorning().toString(), "snoozed from a card") },
                         onAnswer = { option -> cm.answerDecision(t.id, option) },
-                        onPrepared = { p, verdict -> cm.decidePrepared(t.id, p.hash, verdict) },
+                        onPrepared = { p, verdict ->
+                                    if (verdict == "send") cm.sendPrepared(t.id, p)
+                                    else cm.decidePrepared(t.id, p.hash, verdict)
+                                },
                         onOpen = { cm.discussItem(t); toChat() },
                     )
                     else -> Text(
