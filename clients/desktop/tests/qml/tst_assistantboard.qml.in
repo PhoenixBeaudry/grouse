@@ -1,0 +1,38 @@
+import QtQuick
+import QtTest
+import "@CARD_UI_URL@"
+
+// The pinned board's three counts over the stub Mgr's fixture (tests/qml/tst_qml.cpp
+// setMyDay): three open rows, none waiting on anyone, one handed task in review.
+TestCase {
+    id: tc
+    name: "AssistantBoard"
+    width: 600
+    height: 300
+
+    Component {
+        id: boardComp
+        AssistantBoard { width: 560 }
+    }
+
+    function findAll(item, name, out) {
+        if (item.objectName === name)
+            out.push(item)
+        for (let i = 0; i < item.children.length; i++)
+            findAll(item.children[i], name, out)
+        return out
+    }
+
+    function test_countsAndTopRows() {
+        const board = boardComp.createObject(tc)
+        verify(board !== null, "AssistantBoard failed to instantiate")
+        wait(50)
+        compare(board.callRows.length, 3)
+        compare(board.workingCount, 1)
+        compare(board.waitingCount, 0)
+        const counts = findAll(board, "boardCount", []).map((c) => c.count)
+        compare(counts, [3, 1, 0])
+        compare(findAll(board, "boardRow", []).length, 3)
+        board.destroy()
+    }
+}

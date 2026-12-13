@@ -143,6 +143,8 @@ class Manager : public QObject
     Q_PROPERTY(QVariant globalExtensions READ globalExtensions NOTIFY globalExtensionsChanged)
     Q_PROPERTY(QString currentSessionTitle READ currentSessionTitle NOTIFY currentSessionChanged)
     Q_PROPERTY(QString currentSessionId READ currentSessionId NOTIFY currentSessionChanged)
+    /// The chat on screen is the Assistant thread (the board is pinned above it).
+    Q_PROPERTY(bool onAssistant READ onAssistant NOTIFY currentSessionChanged)
     /** True while the chat area shows the landing page (no conversation committed). */
     Q_PROPERTY(bool landingPage READ landingPage NOTIFY landingChanged)
     // --- chat parity state (mirrors the Android client's ConnectionManager) ---
@@ -296,6 +298,11 @@ public:
     QVariant globalExtensions() const;
     QString currentSessionTitle() const;
     QString currentSessionId() const { return m_currentSessionId; }
+    bool onAssistant() const
+    {
+        const QString a = assistantSessionId();
+        return !a.isEmpty() && a == m_currentSessionId;
+    }
     /** The session's "last activity" stamp as the server last reported it (the
      *  row's lastMessageAt, falling back to updatedAt). Empty when the session is
      *  not in the list at all — a thread chat, which session/list never returns.

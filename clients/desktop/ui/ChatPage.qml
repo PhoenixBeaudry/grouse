@@ -1135,6 +1135,14 @@ Kirigami.Page {
                     }
                 }
 
+                // The Assistant chat carries the board: what needs him, what is being
+                // worked on, what is waiting on others; the full list is one click deeper.
+                AssistantBoard {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                    visible: Mgr.onAssistant
+                }
+
                 // A thread chat's rows, above its own conversation: what the area holds, so
                 // the chat about it is read in context. Collapsed by default — the panel is
                 // a reminder of the thread, not the subject of the chat.

@@ -895,11 +895,13 @@ Controls.ApplicationWindow {
                     // handed over) plus the way into its thread. It owns the chat area
                     // while open, so it sits with the other surfaces, not in the list.
                     Controls.Button {
-                        text: qsTr("My Day")
+                        text: qsTr("Assistant")
                         icon.name: "view-calendar-day"
                         Layout.fillWidth: true
                         visible: Mgr.features && Mgr.assistantStack
-                        onClicked: Mgr.openMyDay()
+                        // The Assistant chat with its board pinned above; the full list
+                        // is the board's "All".
+                        onClicked: Mgr.openAssistant()
                     }
 
                     // A mode is written at `session/new` and cannot be changed after,

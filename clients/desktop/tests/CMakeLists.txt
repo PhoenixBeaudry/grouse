@@ -56,6 +56,9 @@ configure_file(qml/tst_filecard.qml.in
 # passed in, and Mgr is only touched by the buttons.
 configure_file(qml/tst_cardbubble.qml.in
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_cardbubble.qml @ONLY)
+# AssistantBoard: the board pinned above the Assistant chat, over the stub Mgr's rows.
+configure_file(qml/tst_assistantboard.qml.in
+    ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_assistantboard.qml @ONLY)
 # ImageCard: the same reference painted as a picture. Property-only interface too;
 # the fixed preview box is the part worth pinning (no height derived from the
 # decoded image, so the runner can never be left chasing a resize).

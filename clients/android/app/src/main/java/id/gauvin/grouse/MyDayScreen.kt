@@ -144,7 +144,7 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text("My Day") },
+            title = { Text("Assistant") },
             navigationIcon = {
                 IconButton(onClick = onOpenDrawer) { Icon(Icons.Filled.Menu, contentDescription = "menu") }
             },
@@ -868,7 +868,7 @@ private fun artifactsLabel(paths: List<String>): String {
  *  server wakes it on its next rank pass, and until then it is still quiet only if `until`
  *  is in the future. An unparseable stamp reads as snoozed: keep it quiet rather than
  *  shout about something the user asked not to be shown. */
-private fun TaskItem.isSnoozedAt(nowMs: Long): Boolean {
+internal fun TaskItem.isSnoozedAt(nowMs: Long): Boolean {
     if (state != "snoozed") return false
     val until = runCatching { Instant.parse(snoozeUntil) }.getOrNull() ?: return true
     return until.toEpochMilli() > nowMs
