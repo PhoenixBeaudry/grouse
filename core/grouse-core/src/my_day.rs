@@ -441,7 +441,7 @@ pub(crate) fn issue_tags(row: &crate::tasks::IssueRow) -> Vec<(String, String)> 
 
 impl Core {
     /// `prepared_send`'s body: ask, run the one allowed action, report.
-    pub(crate) async fn run_prepared_send(&self, id: &str, content: &str) {
+    pub(crate) async fn run_prepared_send(&self, id: &str, content: &str, to: &str, cc: &str) {
         let reply = match self
             .tasks_call(|wire| crate::tasks::prepared_params(wire, id, content, "send"))
             .await
@@ -459,7 +459,7 @@ impl Core {
                 return;
             }
         };
-        let params = match crate::tasks::send_call_params(&wire, &reply) {
+        let params = match crate::tasks::send_call_params(&wire, &reply, to, cc) {
             Ok(params) => params,
             Err(e) => {
                 self.report_send(id, content, &e).await;
@@ -471,7 +471,15 @@ impl Core {
         let error = match &outcome {
             Ok(value) if crate::tasks::is_error(value) => Some(crate::tasks::content_text(value)),
             Ok(_) => None,
-            Err(e) => Some(e.to_string()),
+            Err(e) => {
+                // The request may have reached the mail server before the answer was lost,
+                // so this is UNKNOWN, not failed. Report nothing: the row stays `sending`,
+                // which refuses a second tap until the server's timeout, and he is told to
+                // look in Sent rather than invited to send it twice.
+                eprintln!("[prepared-send] {id}: outcome unknown: {e}");
+                self.alert(format!("The reply may or may not have been sent ({e}). Check Sent before trying again."));
+                return;
+            }
         };
         match error {
             None => {

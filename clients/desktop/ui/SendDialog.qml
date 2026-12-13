@@ -24,7 +24,8 @@ Controls.Dialog {
     modal: true
     width: Math.min(480, (parent ? parent.width : 480) - 32)
     standardButtons: Controls.Dialog.Cancel
-    onAccepted: Mgr.sendPrepared(dialog.itemId, dialog.prepared.hash)
+    onAccepted: Mgr.sendPrepared(dialog.itemId, dialog.prepared.hash,
+                                 dialog.prepared.sendTo || "", dialog.prepared.sendCc || "")
 
     footer: Controls.DialogButtonBox {
         Controls.Button {
@@ -42,23 +43,31 @@ Controls.Dialog {
         anchors.fill: parent
         spacing: Kirigami.Units.smallSpacing
         Controls.Label {
+            // Plain text: a subject or body must not be able to draw a fake "To:" line.
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: dialog.prepared ? qsTr("To: %1").arg(dialog.prepared.sendTo || "") : ""
         }
         Controls.Label {
+            // Plain text: a subject or body must not be able to draw a fake "To:" line.
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             visible: dialog.prepared !== null && (dialog.prepared.sendCc || "").length > 0
             text: dialog.prepared ? qsTr("Cc: %1").arg(dialog.prepared.sendCc || "") : ""
         }
         Controls.Label {
+            // Plain text: a subject or body must not be able to draw a fake "To:" line.
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.weight: Font.DemiBold
             text: dialog.prepared ? (dialog.prepared.sendSubject || "") : ""
         }
         Controls.Label {
+            // Plain text: a subject or body must not be able to draw a fake "To:" line.
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             maximumLineCount: 12

@@ -2534,9 +2534,9 @@ class ConnectionManager private constructor(context: Context) {
      *  verdict on any other version. The row itself stays open either way. */
     /** The Send tap on a drafted reply, after the card's confirmation: the core checks
      *  with assistant-state, runs the one mail action and reports back. */
-    fun sendPrepared(id: String, hash: String) {
+    fun sendPrepared(id: String, p: Prepared) {
         runCatching { android.util.Log.i("GrouseCore", "sending the prepared reply on $id") }
-        io { core.preparedSend(id, hash) }
+        io { core.preparedSend(id, p.hash, p.sendTo, p.sendCc) }
     }
 
     fun decidePrepared(id: String, hash: String, verdict: String) {

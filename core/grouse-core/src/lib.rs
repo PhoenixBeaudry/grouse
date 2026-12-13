@@ -3196,13 +3196,14 @@ impl Core {
     /// complete and answers with the one mail action; the core runs it on the hidden
     /// session (only the allow-listed tool, `tasks::send_call_params`) and reports the
     /// outcome back, which marks the row as waiting on them or puts the draft back.
-    pub fn prepared_send(&self, id: String, content: String) {
+    /// `to` and `cc` are the recipients the confirmation showed; the action must match.
+    pub fn prepared_send(&self, id: String, content: String, to: String, cc: String) {
         if !self.assistant_wanted() {
             return;
         }
         let this = self.clone();
         crate::roam::runtime().spawn(async move {
-            this.run_prepared_send(&id, &content).await;
+            this.run_prepared_send(&id, &content, &to, &cc).await;
             this.tasks_refresh_now().await;
         });
     }

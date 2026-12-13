@@ -98,7 +98,8 @@ public:
         void (*grouse_open_issue)(void *h, const char *item_id);
         void (*grouse_new_issue)(void *h, const char *text);
         // The Send tap on a drafted reply; `content` is the hash the card showed (ABI 29).
-        void (*grouse_prepared_send)(void *h, const char *id, const char *content);
+        void (*grouse_prepared_send)(void *h, const char *id, const char *content,
+                                     const char *to, const char *cc);
         char *(*grouse_current_thread_label)(void *h);
         void (*grouse_archive_session)(void *h, const char *id);
         void (*grouse_unarchive_session)(void *h, const char *id);

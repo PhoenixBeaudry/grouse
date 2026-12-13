@@ -1302,15 +1302,25 @@ pub extern "C" fn grouse_prepared_decide(
     .ok();
 }
 
-/// The Send tap on a drafted reply; `content` is the hash the card was drawn with.
+/// The Send tap on a drafted reply; `content` is the hash the card was drawn with, `to`
+/// and `cc` the recipients the confirmation showed (the action must match them).
 #[no_mangle]
-pub extern "C" fn grouse_prepared_send(h: *mut c_void, id: *const c_char, content: *const c_char) {
-    let (id, content) = unsafe { (c_param(id), c_param(content)) };
-    let (Some(id), Some(content)) = (id, content) else {
+pub extern "C" fn grouse_prepared_send(
+    h: *mut c_void,
+    id: *const c_char,
+    content: *const c_char,
+    to: *const c_char,
+    cc: *const c_char,
+) {
+    let (id, content, to, cc) = unsafe { (c_param(id), c_param(content), c_param(to), c_param(cc)) };
+    let (Some(id), Some(content), Some(to)) = (id, content, to) else {
         return;
     };
+    let cc = cc.unwrap_or("").to_string();
     catch_unwind(AssertUnwindSafe(|| {
-        handle(h).core.prepared_send(id.to_string(), content.to_string())
+        handle(h)
+            .core
+            .prepared_send(id.to_string(), content.to_string(), to.to_string(), cc)
     }))
     .ok();
 }

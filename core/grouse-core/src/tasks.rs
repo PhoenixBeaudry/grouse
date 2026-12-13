@@ -957,9 +957,36 @@ fn has_blank(body: &str) -> bool {
 pub(crate) const SEND_EXTENSION: &str = "nextcloud";
 pub(crate) const SEND_TOOL: &str = "nextcloud__nc_mail_send_message";
 
+/// The arguments the mail send tool may receive from a tap. Anything else (`bcc`,
+/// attachments, a future field) is refused rather than passed through.
+const SEND_ARGUMENTS: [&str; 7] = ["account_id", "to", "cc", "subject", "body", "is_html", "references"];
+
+/// The addresses in one of the tool's recipient arguments (a JSON-array string of
+/// `{label, email}`), joined as the card shows them.
+fn recipients(arg: Option<&Value>) -> Result<String, String> {
+    let Some(raw) = arg else { return Ok(String::new()) };
+    let list: Value = raw
+        .as_str()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .ok_or_else(|| "the recipient list was not readable".to_string())?;
+    let emails: Vec<&str> = list
+        .as_array()
+        .ok_or_else(|| "the recipient list was not a list".to_string())?
+        .iter()
+        .map(|r| r.get("email").and_then(Value::as_str).unwrap_or(""))
+        .collect();
+    if emails.iter().any(|e| e.is_empty()) {
+        return Err("a recipient had no address".to_string());
+    }
+    Ok(emails.join(", "))
+}
+
 /// `_goose/unstable/tools/call` params for the action in a `state_prepared(send)` reply,
 /// or why it will not be run.
-pub(crate) fn send_call_params(wire: &str, reply: &str) -> Result<Value, String> {
+///
+/// Bound to what he confirmed: the action's To and Cc must be exactly the `to` and `cc`
+/// the confirmation showed, and only the known arguments may be present.
+pub(crate) fn send_call_params(wire: &str, reply: &str, to: &str, cc: &str) -> Result<Value, String> {
     let parsed: Value = serde_json::from_str(reply).map_err(|_| "the server's answer was not JSON".to_string())?;
     let action = parsed.get("action").ok_or_else(|| "the server returned no send action".to_string())?;
     let extension = action.get("extensionName").and_then(Value::as_str).unwrap_or("");
@@ -969,8 +996,17 @@ pub(crate) fn send_call_params(wire: &str, reply: &str) -> Result<Value, String>
     }
     let arguments = action
         .get("arguments")
-        .filter(|a| a.is_object())
+        .and_then(Value::as_object)
         .ok_or_else(|| "the send action had no arguments".to_string())?;
+    if let Some(extra) = arguments.keys().find(|k| !SEND_ARGUMENTS.contains(&k.as_str())) {
+        return Err(format!("refusing to send: unexpected argument {extra:?}"));
+    }
+    if recipients(arguments.get("to"))? != to || recipients(arguments.get("cc"))? != cc {
+        return Err("refusing to send: the recipients are not the ones you confirmed".to_string());
+    }
+    if to.is_empty() {
+        return Err("refusing to send: no recipient".to_string());
+    }
     Ok(json!({
         "sessionId": wire,
         "extensionName": SEND_EXTENSION,
@@ -1352,17 +1388,26 @@ mod tests {
 
     #[test]
     fn only_the_mail_send_tool_runs_from_a_tap() {
-        let ok = r#"{"action":{"extensionName":"nextcloud","name":"nextcloud__nc_mail_send_message",
-            "arguments":{"account_id":3,"to":"[]","subject":"Re: x","body":"b"}}}"#;
-        let params = send_call_params("w1", ok).unwrap();
+        let action = |extra: &str| {
+            format!(
+                r#"{{"action":{{"extensionName":"nextcloud","name":"nextcloud__nc_mail_send_message",
+                "arguments":{{"account_id":3,"to":"[{{\"label\":\"p\",\"email\":\"pat@lab.example\"}}]",
+                "subject":"Re: x","body":"b"{extra}}}}}}}"#
+            )
+        };
+        let params = send_call_params("w1", &action(""), "pat@lab.example", "").unwrap();
         assert_eq!(params["sessionId"], "w1");
         assert_eq!(params["name"], SEND_TOOL);
         assert_eq!(params["arguments"]["account_id"], 3);
+        // Not the recipients he confirmed, a Bcc slipped in, or nobody at all: refused.
+        assert!(send_call_params("w1", &action(""), "sam@lab.example", "").is_err());
+        assert!(send_call_params("w1", &action(""), "pat@lab.example", "sam@lab.example").is_err());
+        assert!(send_call_params("w1", &action(r#","bcc":"[]""#), "pat@lab.example", "").is_err());
         let other = r#"{"action":{"extensionName":"developer","name":"developer__shell",
             "arguments":{"command":"rm -rf /"}}}"#;
-        assert!(send_call_params("w1", other).is_err());
-        assert!(send_call_params("w1", r#"{"prepared":{}}"#).is_err());
-        assert!(send_call_params("w1", "not json").is_err());
+        assert!(send_call_params("w1", other, "", "").is_err());
+        assert!(send_call_params("w1", r#"{"prepared":{}}"#, "", "").is_err());
+        assert!(send_call_params("w1", "not json", "", "").is_err());
         let failed = send_report_params("w1", "itm", "h", Some("503"));
         assert_eq!(failed["arguments"]["verdict"], "send_failed");
         assert_eq!(send_report_params("w1", "itm", "h", None)["arguments"]["verdict"], "sent");

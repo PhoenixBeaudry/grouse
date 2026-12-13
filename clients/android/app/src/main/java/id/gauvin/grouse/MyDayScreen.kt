@@ -291,7 +291,7 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                                     onDone = { closing = t; closeState = "done"; closeNote = "" },
                                     onAnswer = { option -> cm.answerDecision(t.id, option) },
                                     onPrepared = { p, verdict ->
-                                    if (verdict == "send") cm.sendPrepared(t.id, p.hash)
+                                    if (verdict == "send") cm.sendPrepared(t.id, p)
                                     else cm.decidePrepared(t.id, p.hash, verdict)
                                 },
                                     onDrop = { closing = t; closeState = "dropped"; closeNote = "" },
