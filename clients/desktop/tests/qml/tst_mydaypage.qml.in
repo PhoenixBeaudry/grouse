@@ -229,8 +229,9 @@ TestCase {
         const body = findCardBodyFor(page, "itm_c")
         verify(body !== null, "no unlabelled item card body rendered")
         body.clicked(null)
-        // Order matters: the chat is chosen first, the item-specific line second.
-        verify(Mgr.lastCall.startsWith("setDraft:About item itm_"),
+        // No thread: Manager::discussItem then names the item in the assistant's
+        // opening line (tst_manager pins that line).
+        verify(Mgr.lastCall.startsWith("discussItem:itm_c::"),
                "unexpected call: " + Mgr.lastCall)
         page.destroy()
     }

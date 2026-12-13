@@ -771,6 +771,11 @@ public:
     /** Put `text` in the composer of whatever chat is now on screen — the one-way
      *  push into ChatPage's field (an item named from My Day, or "" to clear). */
     Q_INVOKABLE void setDraft(const QString &text);
+    /// Open the conversation about one board row: a labelled loop opens its THREAD
+    /// chat (which carries its own opening line, so the composer stays empty); an
+    /// unlabelled one goes to the assistant with the item named, because that line is
+    /// the only thing telling the model which loop is meant.
+    Q_INVOKABLE void discussItem(const QString &id, const QString &title, const QString &thread);
     /** The project slug thread chats are filed under — read from the CORE, never
      *  hardcoded: the filing and the list filter that hides them are one rule. */
     Q_INVOKABLE QString assistantProject() const;

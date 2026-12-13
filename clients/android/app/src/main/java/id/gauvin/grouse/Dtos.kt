@@ -356,6 +356,9 @@ data class ChatMessage(
      *  other row, and on advisor rows the UI draws it as the small badge that marks the row as
      *  the advisor's and not the assistant's. */
     val advisorSeverity: String = "",
+    /** Assistant rows only: the card this message carries (`Item.card`, docs/CARDS.md), as
+     *  JSON, or empty. When set, [text] is the message with the card block removed. */
+    val card: String = "",
     val images: List<ImageBlock> = emptyList(),
     // Files that rode this prompt, for the bubble's attachment cards. The core's
     // own record (AttachedFile, built from Item.files) is preferred because it

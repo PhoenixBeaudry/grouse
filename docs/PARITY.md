@@ -106,6 +106,7 @@ excluded = 33
 | `item.message_id` | excluded: clients key rows on `id`; the server id is core-internal merge state | excluded: same — the row model keys on `id`, never on the server's message id |
 | `item.seq` | yes: ConnectionManager.kt#item.seq | yes: src/transcriptprojection.cpp#value(QStringLiteral("seq")) |
 | `item.created` | excluded: the area TIMELINE is its consumer (it places chat rows against My Day cards and actions); no chat row prints a date yet, and the field is additive so a client may ignore it | excluded: same — nothing on the desktop chat surface dates a row |
+| `item.card` | yes: ConnectionManager.kt#card = item.card | yes: src/transcriptprojection.cpp#value(QStringLiteral("card")) |
 | `work.id` | yes: ChatScreen.kt#key = { "active-${it.id}" } | yes: ui/ChatSidePanel.qml#modelData.id |
 | `work.title` | yes: ChatScreen.kt#lane.title | yes: ui/ChatSidePanel.qml#modelData.title |
 | `work.detail` | yes: ChatScreen.kt#lane.detail | yes: ui/ChatSidePanel.qml#modelData.detail |
@@ -247,6 +248,7 @@ excluded = 33
 | `ui.my-day-decision` | yes: MyDayScreen.kt#decision.state == "open" | yes: ui/MyDayPage.qml#Mgr.answerDecision |
 | `ui.my-day-prepared` | yes: MyDayScreen.kt#fun PreparedBlock | yes: ui/MyDayPage.qml#Mgr.decidePrepared |
 | `ui.my-day-waiting` | yes: MyDayScreen.kt#fun waitingLabel | yes: src/myday.cpp#waiting on them since |
+| `ui.chat-card` | yes: Cards.kt#fun CardRow | yes: ui/CardBubble.qml#function rowFor |
 | `ui.ca-cert` | yes: ConnectScreens.kt#cm.store.caCertPem | yes: ui/SettingsDialog.qml#caCertDialog |
 | `ui.drawer-search` | yes: Drawer.kt#fun DrawerSearchField | yes: ui/main.qml#Mgr.sessionsModel.setFilter |
 | `ui.vision-warning` | yes: ChatScreen.kt#showVisionWarn = true | yes: ui/ChatPage.qml#visionWarnDialog.open() |

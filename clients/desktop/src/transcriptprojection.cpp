@@ -463,6 +463,15 @@ QVariantMap TranscriptProjection::rowFromItem(const QJsonObject &item)
                     {"html", QString()}, {"seq", seq}};
     if (role == QLatin1String("thought"))
         row["thought"] = true;
+    // A card a server posted into the chat (docs/CARDS.md): the core has already
+    // validated and bounded it and removed its block from `text`. The row stays an
+    // agent row; the delegate draws the card instead of the bubble when this is set.
+    const QString card = item.value(QStringLiteral("card")).toString();
+    if (role == QLatin1String("agent") && !card.isEmpty()) {
+        const QVariantMap parsed = QJsonDocument::fromJson(card.toUtf8()).object().toVariantMap();
+        if (!parsed.isEmpty())
+            row["card"] = parsed;
+    }
     // The core carries the pixels now (Item::images, data URIs): the row
     // itself is authoritative. The text-matching pixel queue
     // (attachmentsForItem) is only the fallback for an older core library —

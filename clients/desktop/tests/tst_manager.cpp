@@ -40,6 +40,8 @@ private slots:
     void turnOwnerMatches_ownerRule();
     void sessionExtensionsParseWrappedServerShape();
     void itemStreamDrivesTheModel();
+    void anAgentCardRowCarriesTheCard();
+    void discussingAnUnlabelledItemNamesIt();
     void openFailureIsVisibleInStatus();
     void configuredProviderFilter();
     void configuredProvidersParse();
@@ -71,6 +73,42 @@ private slots:
  * place, an Upsert for a known id updates rather than duplicating, and the
  * finalizing Upsert restores the rendered markdown.
  */
+/*
+ * A card the server posted (docs/CARDS.md) reaches the delegate as a map on an
+ * ordinary agent row; a row without one carries no `card` key at all, which is
+ * what keeps every other reply drawn as a bubble.
+ */
+void TstManager::anAgentCardRowCarriesTheCard()
+{
+    Manager mgr;
+    auto *m = qobject_cast<MessageListModel *>(mgr.messageModel());
+    QVERIFY(m != nullptr);
+    mgr.coreOnItem(QStringLiteral(R"({"Reset":{"session_id":"s1"}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"m1","kind":"Agent","text":"Sam answered.","detail":"","output":"","status":"","app_key":"","calls":[],"card":"{\"v\":1,\"type\":\"call\",\"id\":\"\",\"title\":\"Sam answered\",\"body\":\"\",\"at\":\"\",\"items\":[{\"id\":\"itm_s\",\"title\":\"Book the room\"}]}"}}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"m2","kind":"Agent","text":"plain","detail":"","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(R"({"Window":{"oldest_id":"m1","has_older":false}})"));
+
+    QCOMPARE(m->count(), 2);
+    QCOMPARE(m->row(0).value("role").toString(), QStringLiteral("agent"));
+    const QVariantMap card = m->row(0).value("card").toMap();
+    QCOMPARE(card.value("type").toString(), QStringLiteral("call"));
+    QCOMPARE(card.value("items").toList().first().toMap().value("id").toString(),
+             QStringLiteral("itm_s"));
+    QVERIFY(!m->row(1).contains("card"));
+}
+
+void TstManager::discussingAnUnlabelledItemNamesIt()
+{
+    Manager mgr;
+    QSignalSpy drafts(&mgr, &Manager::draftRequested);
+    mgr.discussItem(QStringLiteral("itm_c"), QStringLiteral("Renew the passport"), QString());
+    QVERIFY(!drafts.isEmpty());
+    QCOMPARE(drafts.last().first().toString(),
+             QStringLiteral("About item itm_c (Renew the passport): "));
+}
+
 void TstManager::itemStreamDrivesTheModel()
 {
     Manager mgr;

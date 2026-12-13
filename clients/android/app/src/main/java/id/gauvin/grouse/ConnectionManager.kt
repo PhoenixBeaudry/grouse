@@ -2477,6 +2477,22 @@ class ConnectionManager private constructor(context: Context) {
 
     /** Close an item: `done` (it happened), `dropped` (it no longer matters) or `expired`.
      *  [resolution] is the one line that keeps the next briefing from re-raising it. */
+    /** Open the chat to talk about one board row. A labelled loop discusses in its THREAD
+     *  chat (its own session, with the thread's rows above the composer); an unlabelled one
+     *  has no thread to open, so it goes to the assistant thread with the item named. The
+     *  thread chat's composer is NOT seeded: it opens with its rows named (the core writes
+     *  that line when it mints the chat), so a pre-typed prompt only put words in the box
+     *  that the user did not write. */
+    fun discussItem(t: TaskItem) {
+        if (t.thread.isNotBlank()) {
+            openThreadChat(t.thread)
+            pendingDraft.value = ""
+        } else {
+            openAssistant()
+            pendingDraft.value = "About item ${t.id} (${t.title.take(80)}): "
+        }
+    }
+
     fun closeTask(id: String, state: String, resolution: String) {
         io { core.taskClose(id, state, resolution) }
     }
@@ -4442,6 +4458,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             val att = if (coreImages.isEmpty() || coreFiles.isEmpty()) attachmentsFor(item) else null
             listOf(item.id to ChatMessage(
                 itemRole(item.kind), item.text, id = appIdFor(item.id),
+                card = item.card,
                 images = coreImages.ifEmpty { att?.first ?: emptyList() },
                 files = coreFiles.ifEmpty { att?.second?.map { it.toAttachedFile() } ?: emptyList() },
                 // EVERY row carries its position. Omitting it here left all

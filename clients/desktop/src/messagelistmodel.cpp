@@ -42,6 +42,7 @@ QHash<int, QByteArray> MessageListModel::roleNames() const
         {StepsRole, "steps"},
         {ExpandedRole, "expanded"},
         {AdvisorSeverityRole, "advisorSeverity"},
+        {CardRole, "card"},
     };
 }
 
@@ -69,6 +70,7 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     case AppKeyRole: return m.value("appKey");
     case CallsRole: return m.value("calls");
     case AdvisorSeverityRole: return m.value("advisorSeverity");
+    case CardRole: return m.value("card");
     case SummaryRole: return m.value("summary");
     case StepThoughtRole: return m.value("stepThought");
     case StepsRole: return m.value("steps");

@@ -230,6 +230,7 @@ pub(crate) fn item(id: &str, kind: grouse_core::ItemKind, text: &str) -> grouse_
         files: Vec::new(),
         images: Vec::new(),
         message_id: String::new(),
+        card: String::new(),
     }
 }
 

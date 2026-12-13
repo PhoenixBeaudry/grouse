@@ -6,6 +6,14 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — cards in chats
+
+- **Android and Linux desktop:** the server can now post a card into a chat (a morning
+  briefing, an update about an issue, or something that needs your yes) and the app
+  draws it as a card instead of a plain reply. Its buttons are the issue's own from the
+  board, so an answer given elsewhere shows as answered. Tapping an issue opens its
+  conversation. Format: `docs/CARDS.md`.
+
 ### Fixed — notifications when the app was not running
 
 - **Android: a briefing or task notification now shows when Android had stopped the

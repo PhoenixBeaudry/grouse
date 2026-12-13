@@ -264,25 +264,7 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                                         // that briefing entirely.
                                         cm.snoozeTask(t.id, nextMorning().toString(), "snoozed from My Day")
                                     },
-                                    onOpen = {
-                                        // A labelled loop discusses in its THREAD chat (its own
-                                        // session, with the thread's rows above the composer);
-                                        // an unlabelled one has no thread to open, so it goes to
-                                        // the assistant thread. The composer is NOT seeded: the
-                                        // thread chat opens with its rows named (the core writes
-                                        // that line when it mints the chat) and the panel shows
-                                        // them live, so a pre-typed prompt only put words in the
-                                        // box that you did not write.
-                                        if (t.thread.isNotBlank()) {
-                                            cm.openThreadChat(t.thread)
-                                            cm.pendingDraft.value = ""
-                                        } else {
-                                            cm.openAssistant()
-                                            cm.pendingDraft.value =
-                                                "About item ${t.id} (${t.title.take(80)}): "
-                                        }
-                                        toChat()
-                                    },
+                                    onOpen = { cm.discussItem(t); toChat() },
                                 )
                             }
                         }
@@ -304,20 +286,7 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                             // row already reads as open here because its until has passed.
                             cm.snoozeTask(t.id, Instant.now().toString(), "brought back from My Day")
                         },
-                        onOpen = {
-                            // Same rule as the open list: a labelled row goes to its
-                            // thread chat (which carries its own rows), an unlabelled
-                            // one to the assistant with the item named.
-                            if (t.thread.isNotBlank()) {
-                                cm.openThreadChat(t.thread)
-                                cm.pendingDraft.value = ""
-                            } else {
-                                cm.openAssistant()
-                                cm.pendingDraft.value =
-                                    "About item ${t.id} (${t.title.take(80)}): "
-                            }
-                            toChat()
-                        },
+                        onOpen = { cm.discussItem(t); toChat() },
                     )
                 }
             }
@@ -870,7 +839,7 @@ private fun wakeLabel(iso: String): String {
 /** The next 05:00 local, which is the point of a snooze from this tab: quiet overnight and
  *  back before the 06:00 morning digest. A flat "+24h" from an evening tap would land AFTER
  *  that digest and silently skip a whole day of the assistant's attention. */
-private fun nextMorning(): Instant {
+internal fun nextMorning(): Instant {
     val zone = java.time.ZoneId.systemDefault()
     val now = java.time.ZonedDateTime.now(zone)
     var wake = now.toLocalDate().atTime(5, 0).atZone(zone)

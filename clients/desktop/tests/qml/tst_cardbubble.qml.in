@@ -1,0 +1,84 @@
+import QtQuick
+import QtTest
+import "@CARD_UI_URL@"
+
+// A server card in the chat (docs/CARDS.md). The rule worth pinning: the card names
+// issues, the BOARD supplies everything pressable. An issue that has left the board
+// shows the card's own words with nothing to press, and a decision shows its options
+// only while it is open.
+TestCase {
+    id: tc
+    name: "CardBubble"
+    width: 640
+    height: 600
+
+    Component {
+        id: cardComp
+        CardBubble { }
+    }
+
+    property var bubble: null
+
+    function make(props) {
+        tc.bubble = cardComp.createObject(tc, props)
+        verify(tc.bubble !== null, "CardBubble failed to instantiate")
+        return tc.bubble
+    }
+
+    function cleanup() {
+        if (tc.bubble) {
+            tc.bubble.destroy()
+            tc.bubble = null
+        }
+    }
+
+    function findControl(item, text) {
+        if (!item)
+            return null
+        if (item.text === text && item.clicked !== undefined && item.visible)
+            return item
+        const kids = item.children || []
+        for (let i = 0; i < kids.length; i++) {
+            const hit = findControl(kids[i], text)
+            if (hit)
+                return hit
+        }
+        return null
+    }
+
+    readonly property var board: [
+        { id: "itm_d", title: "Pick a date", thread: "",
+          decision: { id: "d1", state: "open", options: [ { id: "tue", label: "Tuesday" } ] } },
+        { id: "itm_s", title: "Book the room", thread: "travel" },
+    ]
+
+    function test_a_call_card_takes_its_buttons_from_the_board() {
+        const b = make({
+            card: { type: "call", title: "Two things", body: "",
+                    items: [ { id: "itm_d", title: "old copy" }, { id: "itm_gone", title: "Closed thing" } ] },
+            board: tc.board,
+        })
+        wait(20)
+        verify(findControl(b, "Tuesday") !== null, "the open decision's option is missing")
+        verify(findControl(b, "Done") === null, "a decision is answered by its options, not Done")
+    }
+
+    function test_a_briefing_lists_issues_without_actions() {
+        const b = make({
+            card: { type: "briefing", title: "This morning", body: "One thing.",
+                    items: [ { id: "itm_s", title: "Book the room" } ] },
+            board: tc.board,
+        })
+        wait(20)
+        verify(findControl(b, "Done") === null)
+        verify(findControl(b, "Snooze") === null)
+        compare(b.heading, "This morning")
+        compare(b.bodyText, "One thing.")
+    }
+
+    function test_without_a_title_the_message_text_heads_the_card() {
+        const b = make({ card: { type: "update", items: [] }, fallbackText: "Sam answered.\nMore.", board: [] })
+        compare(b.heading, "Sam answered.")
+        compare(b.bodyText, "")
+    }
+}

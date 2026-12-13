@@ -479,6 +479,7 @@ mod tests {
             files: Vec::new(),
             images: Vec::new(),
             message_id: String::new(),
+            card: String::new(),
         }
     }
 
@@ -528,6 +529,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
             },
             text("@1", ItemKind::Thought, "hmm"),
         ];
@@ -586,6 +588,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
             },
             Item {
                 created: 0,
@@ -605,6 +608,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
             },
             Item {
                 created: 0,
@@ -647,6 +651,7 @@ mod tests {
                 files: Vec::new(),
                 images: Vec::new(),
                 message_id: String::new(),
+                card: String::new(),
             },
         ];
         assert!(store.save_transcript("s1", &items, "2026-08-12T10:00:00Z", true));

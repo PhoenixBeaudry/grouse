@@ -446,7 +446,9 @@ internal fun ColumnScope.ChatTranscript(
                                         // NEW reply never inherits the old row's text.
                                         val held = heldStream
                                             ?.takeIf { it.first == item.m.id }?.second
-                                        MessageBubble(
+                                        val card = parseCard(item.m.card)
+                                        if (card != null) CardRow(cm, card, item.m.text)
+                                        else MessageBubble(
                                             item.m,
                                             // Only the bubble the core is writing into renders
                                             // progressively (settled paragraphs as Markdown, the

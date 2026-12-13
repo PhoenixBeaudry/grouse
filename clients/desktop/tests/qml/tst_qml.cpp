@@ -189,6 +189,8 @@ public:
     { record(QStringLiteral("openThreadChat:%1").arg(label)); }
     Q_INVOKABLE void openAssistant() { record(QStringLiteral("openAssistant")); }
     Q_INVOKABLE void setDraft(const QString &text) { record(QStringLiteral("setDraft:%1").arg(text)); }
+    Q_INVOKABLE void discussItem(const QString &id, const QString &title, const QString &thread)
+    { record(QStringLiteral("discussItem:%1:%2:%3").arg(id, thread, title)); }
     Q_INVOKABLE void snoozeTaskToMorning(const QString &id)
     { record(QStringLiteral("snooze:%1").arg(id)); }
     Q_INVOKABLE void wakeTask(const QString &id) { record(QStringLiteral("wake:%1").arg(id)); }

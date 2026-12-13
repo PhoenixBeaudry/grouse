@@ -107,6 +107,7 @@ qt_add_resources(grouse-desktop "app"
         ui/ChartBubble.qml
         ui/AttachmentCard.qml
         ui/FileCard.qml
+        ui/CardBubble.qml
         ui/ImageCard.qml
         ui/AppView.qml
         ui/ConnectDialog.qml
