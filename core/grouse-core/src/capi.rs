@@ -132,8 +132,8 @@ use crate::{
 /// COORDINATOR: bump `kExpectedAbiVersion` in `clients/desktop/src/corebridge.cpp`
 /// to 27 with the declaration.
 ///
-/// 28: `grouse_open_issue` and `grouse_new_issue` — one board item's own chat, and the
-/// + box that creates an item and opens its chat. No listener slot changed: the chat
+/// 28: `grouse_open_issue` and `grouse_new_issue` — one board item's own chat, and
+/// the + box that creates an item and opens its chat. No listener slot changed: the chat
 /// opens through the existing `on_thread_ready`.
 pub const GROUSE_ABI_VERSION: u32 = 28;
 
