@@ -2773,7 +2773,8 @@ impl TranscriptStore {
     /// Bring the client from what it showed when the hold began
     /// ([`State::held_view`]) to the store's newest window with the FEWEST ops:
     /// a `Remove` per row the store no longer has, an `Upsert` per row that is
-    /// new or changed, and a `Window` only if the cursor moved. A replay that
+    /// changed and then one per row that is new, and a `Window` only if the
+    /// cursor moved. A replay that
     /// changed nothing emits nothing — the switch back to an unchanged chat that
     /// used to Reset and repaint the same rows twice.
     ///
@@ -2810,14 +2811,37 @@ impl TranscriptStore {
             let new: Vec<Item> = st.bubbles[from..].iter().map(Bubble::item).collect();
             let was: HashMap<&str, &Item> = old.iter().map(|i| (i.id.as_str(), i)).collect();
             let now: std::collections::HashSet<&str> = new.iter().map(|i| i.id.as_str()).collect();
+            // Every client replaces a row it holds where it stands and places a
+            // new row by its position stamp. A delta is therefore only right when
+            // the rows that stay are in the same order on both sides; otherwise
+            // the client would keep an order the store does not have.
+            let kept_before = old.iter().map(|i| i.id.as_str()).filter(|id| now.contains(id));
+            let kept_after = new
+                .iter()
+                .map(|i| i.id.as_str())
+                .filter(|id| was.contains_key(id));
+            if !kept_before.eq(kept_after) {
+                drop(st);
+                self.repaint_window();
+                return;
+            }
             let mut ops: Vec<TranscriptOp> = old
                 .iter()
                 .filter(|i| !now.contains(i.id.as_str()))
                 .map(|i| TranscriptOp::Remove { id: i.id.clone() })
                 .collect();
+            // Kept rows first, so each has its new stamp before any new row is
+            // placed against it. Sent in store order instead, a new row met the
+            // stale stamps of the rows after it and landed below all of them: a
+            // reopened chat showed its replies above the prompts they answered.
             ops.extend(
                 new.iter()
-                    .filter(|i| was.get(i.id.as_str()).is_none_or(|w| *w != *i))
+                    .filter(|i| was.get(i.id.as_str()).is_some_and(|w| *w != *i))
+                    .map(|i| TranscriptOp::Upsert { item: i.clone() }),
+            );
+            ops.extend(
+                new.iter()
+                    .filter(|i| !was.contains_key(i.id.as_str()))
                     .map(|i| TranscriptOp::Upsert { item: i.clone() }),
             );
             let oldest = new.first().map(|i| i.id.clone()).unwrap_or_default();
@@ -5115,6 +5139,72 @@ mod tests {
         assert!(
             !got.iter().any(|op| op.starts_with("upsert:m_u1:")),
             "the unchanged prompt is not re-sent: {got:?}"
+        );
+    }
+
+    /// What every client does with the ops (Android `upsertBubble`, the desktop
+    /// `MessageListModel::upsert`): a row it holds is replaced where it stands,
+    /// a new one goes in front of the first row that outranks it.
+    fn client_rows(painted: &[Item], ops: &[String], store: &TranscriptStore) -> Vec<String> {
+        let now = store.rich_transcript();
+        let mut rows: Vec<(String, u32)> = painted.iter().map(|i| (i.id.clone(), i.seq)).collect();
+        for op in ops {
+            if op == "reset" {
+                rows.clear();
+            } else if let Some(id) = op.strip_prefix("remove:") {
+                rows.retain(|(row, _)| row != id);
+            } else if let Some(rest) = op.strip_prefix("upsert:") {
+                let id = rest.split(':').next().unwrap_or_default();
+                let seq = now
+                    .iter()
+                    .find(|i| i.id == id)
+                    .expect("an upserted row is in the store")
+                    .seq;
+                if let Some(row) = rows.iter_mut().find(|(row, _)| row == id) {
+                    row.1 = seq;
+                    continue;
+                }
+                let at = rows.iter().position(|(_, s)| *s > seq).unwrap_or(rows.len());
+                rows.insert(at, (id.to_string(), seq));
+            }
+        }
+        rows.into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn a_catch_up_places_new_rows_among_the_rows_the_client_keeps() {
+        // The chat as this client streamed it: a note, then a turn it sent itself.
+        let (l, ops) = listener();
+        let store = TranscriptStore::new(l);
+        store.set_session("s1");
+        store.append_chunk("agent", "A note.", Some("m_n1"), false);
+        store.echo_prompt("Book the room", 0, Vec::new(), Vec::new());
+        store.tool_call("Bash", "book", "call_9", ToolCallKind::Plain);
+        store.tool_update("call_9", "completed", "booked", false);
+        store.append_chunk("agent", "Booked.", Some("m_a1"), false);
+        store.replace_rich_for_merge(store.rich_transcript());
+        let painted = store.rich_transcript();
+        ops.lock().clear();
+        store.hold_emissions(true);
+        // The server's copy: a note this client never saw sits before the
+        // prompt, the prompt has its server name, the tool call and the reply
+        // keep the ids they streamed under, and one more note follows.
+        store.append_chunk("agent", "A note.", Some("m_n1"), false);
+        store.append_chunk("agent", "A second note.", Some("m_n2"), false);
+        store.append_chunk("user", "Book the room", Some("m_u1"), false);
+        store.tool_call("Bash", "book", "call_9", ToolCallKind::Plain);
+        store.tool_update("call_9", "completed", "booked", false);
+        store.append_chunk("agent", "Booked.", Some("m_a1"), false);
+        store.append_chunk("agent", "A third note.", Some("m_n3"), false);
+        assert!(!store.end_merge(), "the tail overlapped the cache");
+        store.release_held_replay();
+        let got = ops.lock().clone();
+        let want: Vec<String> = store.rich_transcript().into_iter().map(|i| i.id).collect();
+        assert_eq!(want, ["m_n1", "m_n2", "m_u1", "call_9", "m_a1", "m_n3"]);
+        assert_eq!(
+            client_rows(&painted, &got, &store),
+            want,
+            "the client's rows are in the store's order: {got:?}"
         );
     }
 
