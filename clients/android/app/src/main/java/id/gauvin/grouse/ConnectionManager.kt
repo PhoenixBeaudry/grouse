@@ -196,7 +196,12 @@ class ConnectionManager private constructor(context: Context) {
     val store = SecureStore(context)
     private val appContext = context.applicationContext
     private val notifier = Notifier(context)
-    private var appForeground = true
+    // Starts false: this object is built in GooseApp.onCreate, before any activity exists.
+    // A process Android starts only to deliver a push never gets ProcessLifecycleOwner's
+    // onStart or onStop, so whatever this starts as is what the push sees. Starting true
+    // made every push into such a process count as "the user is looking" and be dropped,
+    // which is how a morning of briefings arrived with no notification.
+    private var appForeground = false
 
     // The biometric gate's state, mirrored from MainActivity's Compose flag. A cold start with
     // a stored key and the lock enabled starts LOCKED: nothing may dial or bind before the
