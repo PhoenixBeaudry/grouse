@@ -49,5 +49,12 @@ let package = Package(
             dependencies: ["GrouseCore"],
             path: "Sources/Grouse"
         ),
+        // The app's pure logic (board rules, the onTasks parser, closing, attachments).
+        // Swift Testing ships with the Command Line Tools; run with `swift test`.
+        .testTarget(
+            name: "GrouseTests",
+            dependencies: ["Grouse"],
+            path: "Tests/GrouseTests"
+        ),
     ]
 )

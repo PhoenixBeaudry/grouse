@@ -6,6 +6,20 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — macOS: the Assistant, and images in chat
+
+- **Assistant:** the sidebar has **Assistant** (its chat) and **My Day** (with how many
+  things need you) at the top. The Assistant chat shows the same one-line board as the
+  phone and the desktop. My Day lists every open item, the ones that need you first,
+  with Discuss (its own issue chat), Snooze, Done and Not real (one tap, optional reason
+  and note), decision buttons, and drafted replies with Copy, Send… and Dismiss. **New…**
+  files something in its own chat.
+- **Images:** attached, dropped or pasted images (⌘V takes a screenshot or a copied
+  image) are sent inline so the model sees them, shrunk to a JPEG first when they are
+  over 2000 px or 3.75 MB. The composer shows a thumbnail. Other files are still
+  uploaded and linked; ⌘V also attaches files copied in Finder.
+- `clients/macos/test.sh` runs the new Swift tests.
+
 ### Changed — closing needs no typing
 
 - **Android and Linux desktop:** **Done** and **Not real** no longer ask for a typed line.

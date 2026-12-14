@@ -1,4 +1,4 @@
-# macOS — the SwiftUI client (not started)
+# macOS — the SwiftUI client
 
 The plan for macOS is the same shape as Android: a thin native UI over the one Rust core,
 consuming the **uniffi Swift bindings**. `clients/macos/` holds the spike **and** the
@@ -66,6 +66,17 @@ Flags: `--no-send` stops before prompting. Env: `GROUSE_TLS=0` for a plain-ws de
   gains breaks that conformance. `Sources/GrouseCore/ListenerDefaults.swift` and
   `UnstableListenerDefaults.swift` supply no-op defaults via protocol extensions, so each
   conformance implements only what it uses.
+
+## Tests
+
+```sh
+./build.sh --host-only   # once: writes Package.swift and the core library
+./test.sh                # Tests/GrouseTests (Swift Testing)
+```
+
+They cover the app's own logic: the Assistant board rules and the `onTasks` parser
+(`Assistant.swift`, the same rules as the phone and the desktop), closing, and how
+attachments are split (images inline, other files uploaded, large images shrunk).
 
 ## What CI checks (and what it cannot)
 

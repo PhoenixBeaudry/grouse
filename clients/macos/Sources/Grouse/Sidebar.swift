@@ -256,6 +256,10 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func chatsTab(projects: [SidebarGroup], chats: SidebarGroup?) -> some View {
+        if filter.isEmpty {
+            AssistantSidebarRows(store: bridge.assistant)
+                .padding(.bottom, 6)
+        }
         if !projects.isEmpty {
             let open = isExpanded("section:projects")
             SidebarSectionHeader(title: "Projects", count: projects.count, expanded: open)
@@ -774,5 +778,48 @@ struct DeviceCardBox: View {
             }
         }
         .onAppear { card = RoamIdentity.deviceCard() }
+    }
+}
+
+/// The Assistant's two entries, pinned above the projects: its chat, and My Day with how
+/// many things need you now (the same count as the board line).
+private struct AssistantSidebarRows: View {
+    @EnvironmentObject private var bridge: CoreBridge
+    @ObservedObject var store: AssistantStore
+
+    var body: some View {
+        VStack(spacing: 2) {
+            row("Assistant", systemImage: "sparkles", selected: bridge.onAssistant && !bridge.showingMyDay,
+                count: 0) { bridge.openAssistant() }
+            row("My Day", systemImage: "checklist", selected: bridge.showingMyDay,
+                count: store.summary.yourCall.count) { bridge.showMyDay() }
+        }
+        .onAppear { if !store.loaded { bridge.refreshTasks() } }
+    }
+
+    private func row(_ title: String, systemImage: String, selected: Bool, count: Int,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .frame(width: 18)
+                    .foregroundStyle(.tint)
+                Text(title)
+                Spacer()
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.tint.opacity(0.2), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(selected ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.clear),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
