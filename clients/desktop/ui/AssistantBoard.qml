@@ -5,80 +5,126 @@ import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 import Grouse 1.0
 
-/// The compact board pinned above the Assistant chat: three counts (Your call, Working on
-/// it, Waiting on them), the top of "Your call", and "All" for the full list. The groups
-/// match the phone's `boardSummary`: an open, awake row is his call unless it is waiting
-/// on someone else; handed work counts while it is running or waiting for review.
+/// The board pinned above the Assistant chat: ONE slim line by default (what needs him,
+/// what is in progress, what is waiting on others, and "All"). Clicking the line lists
+/// the rows that need him; "All" opens the full list. The rules match the phone's
+/// `needsYou` / `boardSummary` / `boardLine` (AssistantBoard.kt).
 Rectangle {
     id: board
     objectName: "assistantBoard"
-    property bool expanded: true
+    property bool expanded: false
+
+    readonly property int duePastDays: 2
+    readonly property int dueAheadDays: 3
+
+    /// `due_at` as a local calendar day in ms (midnight), or NaN.
+    function dueDay(iso) {
+        if (!iso)
+            return NaN
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+        if (!m)
+            return NaN
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()
+    }
+
+    /// A row needs him now when it asks him something (an open decision), has his reply
+    /// ready (current prepared work), or falls due within a few days of `todayMs`.
+    function needsYou(row, todayMs) {
+        if (row.decision && row.decision.state === "open")
+            return true
+        const p = row.prepared
+        if (p && p.state === "ready" && !p.stale)
+            return true
+        const due = dueDay(row.dueAt || "")
+        if (isNaN(due))
+            return false
+        const day = 24 * 3600 * 1000
+        return due >= todayMs - duePastDays * day && due <= todayMs + dueAheadDays * day
+    }
+
+    function today() {
+        const d = new Date()
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    }
 
     function yourCall() {
         const out = []
         const rows = Mgr.myDayOpen
+        const t = today()
         for (let i = 0; i < rows.length; i++)
-            if (!Mgr.rowSnoozed(rows[i]) && !(rows[i].waitingSince || ""))
+            if (!Mgr.rowSnoozed(rows[i]) && !(rows[i].waitingSince || "") && needsYou(rows[i], t))
                 out.push(rows[i])
         return out
     }
     function waiting() {
-        const out = []
+        let n = 0
         const rows = Mgr.myDayOpen
         for (let i = 0; i < rows.length; i++)
             if (!Mgr.rowSnoozed(rows[i]) && (rows[i].waitingSince || ""))
-                out.push(rows[i])
-        return out
+                n++
+        return n
     }
     function working() {
-        const out = []
+        let n = 0
         const rows = Mgr.myDayHanded
         for (let i = 0; i < rows.length; i++)
             if (rows[i].state === "running" || rows[i].state === "review")
-                out.push(rows[i])
-        return out
+                n++
+        return n
     }
+    /// The one line: only the groups that have something in them.
+    function line(call, work, wait) {
+        const parts = []
+        if (call > 0) parts.push(qsTr("%1 need you").arg(call))
+        if (work > 0) parts.push(qsTr("%1 in progress").arg(work))
+        if (wait > 0) parts.push(qsTr("%1 waiting on others").arg(wait))
+        return parts.length === 0 ? qsTr("Nothing needs you") : parts.join(" · ")
+    }
+
     readonly property var callRows: yourCall()
-    readonly property int workingCount: working().length
-    readonly property int waitingCount: waiting().length
+    readonly property int workingCount: working()
+    readonly property int waitingCount: waiting()
+    readonly property string summary: line(callRows.length, workingCount, waitingCount)
 
     onVisibleChanged: if (visible) Mgr.refreshTasks()
-    implicitHeight: col.implicitHeight + Kirigami.Units.smallSpacing * 2
-    radius: 8
+    implicitHeight: col.implicitHeight
+    radius: 6
     color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
-                   Kirigami.Theme.textColor.b, 0.05)
+                   Kirigami.Theme.textColor.b, 0.04)
 
     ColumnLayout {
         id: col
-        anchors.fill: parent
-        anchors.margins: Kirigami.Units.smallSpacing
-        spacing: 2
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: 0
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: Kirigami.Units.largeSpacing
-            Repeater {
-                model: [
-                    { label: qsTr("Your call"), n: board.callRows.length },
-                    { label: qsTr("Working on it"), n: board.workingCount },
-                    { label: qsTr("Waiting on them"), n: board.waitingCount }
-                ]
-                delegate: ColumnLayout {
-                    objectName: "boardCount"
-                    readonly property int count: modelData.n
-                    Layout.fillWidth: true
-                    spacing: 0
-                    Controls.Label { text: String(modelData.n); font.weight: Font.DemiBold }
-                    Controls.Label {
-                        text: modelData.label
-                        color: Kirigami.Theme.disabledTextColor
-                        font.pixelSize: Math.max(11, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.85))
-                    }
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                objectName: "boardLine"
+                Layout.fillWidth: true
+                text: board.summary
+                elide: Text.ElideRight
+                font.weight: board.callRows.length > 0 ? Font.Medium : Font.Normal
+                color: board.callRows.length > 0 ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: board.callRows.length > 0
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: board.expanded = !board.expanded
                 }
             }
             Controls.ToolButton {
+                visible: board.callRows.length > 0
                 icon.name: board.expanded ? "go-up" : "go-down"
                 onClicked: board.expanded = !board.expanded
+            }
+            Controls.ToolButton {
+                objectName: "boardAll"
+                text: qsTr("All")
+                onClicked: Mgr.openMyDay()
             }
         }
 
@@ -90,18 +136,6 @@ Rectangle {
                 Layout.fillWidth: true
                 text: String(modelData.title || "")
                 onClicked: Mgr.discussItem(modelData.id, modelData.title || "", modelData.thread || "")
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            visible: board.expanded
-            Item { Layout.fillWidth: true }
-            Controls.Button {
-                objectName: "boardAll"
-                text: qsTr("All")
-                flat: true
-                onClicked: Mgr.openMyDay()
             }
         }
     }

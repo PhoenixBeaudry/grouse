@@ -6,6 +6,13 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — a slimmer Assistant board
+
+- **Android and Linux desktop:** the board above the Assistant chat is one line, such as
+  "2 need you · 1 waiting on others", with **All** beside it. Tap the line to list what
+  needs you. "Need you" now means an open question, a reply ready to send, or something
+  due within a few days, not every open item.
+
 ### Changed — My Day is now Assistant, with the board pinned in the chat
 
 - **Android and Linux desktop:** the menu entry is **Assistant** and opens the Assistant
