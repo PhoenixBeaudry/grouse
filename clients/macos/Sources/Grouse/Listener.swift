@@ -42,6 +42,14 @@ final class Listener: CoreListener, @unchecked Sendable {
         onMain(deliver)
     }
 
+    func onTasks(tasks: String) {
+        onMain { $0.handleTasks(tasks) }
+    }
+
+    func onThreadReady(label: String, sessionId: String) {
+        onMain { $0.handleThreadReady(label: label, sessionId: sessionId) }
+    }
+
     func onSessions(sessions: [SessionSummary]) {
         onMain { $0.handleSessions(sessions) }
     }

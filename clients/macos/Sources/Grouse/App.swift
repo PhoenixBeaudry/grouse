@@ -74,7 +74,9 @@ struct RootView: View {
                     SidebarView()
                         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
                 } detail: {
-                    if bridge.currentSessionId.isEmpty {
+                    if bridge.showingMyDay {
+                        MyDayView(store: bridge.assistant)
+                    } else if bridge.currentSessionId.isEmpty {
                         EmptyChatView()
                     } else {
                         ChatView(chat: bridge.chat)

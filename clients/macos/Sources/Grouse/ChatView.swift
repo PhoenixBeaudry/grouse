@@ -20,6 +20,9 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if bridge.onAssistant {
+                AssistantBoardBar(store: bridge.assistant)
+            }
             TranscriptView(chat: chat, following: $following)
 
             if let report = bridge.advisorReport {
@@ -28,12 +31,12 @@ struct ChatView: View {
 
             ComposerView(draft: $draft, attachments: $attachments) {
                 let text = draft
-                let paths = attachments.map(\.path)
+                let files = attachments
                 draft = ""
                 attachments = []
                 bridge.clearDraft(for: bridge.currentSessionId)
                 following = true
-                bridge.send(text, attachments: paths)
+                bridge.send(text, attachments: files)
             }
         }
         .navigationTitle(title)
@@ -315,6 +318,7 @@ struct ComposerView: View {
     @Binding var attachments: [URL]
     let onSend: () -> Void
     @FocusState private var focused: Bool
+    @State private var pasteMonitor = PasteMonitor()
 
     private var hasText: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -350,7 +354,7 @@ struct ComposerView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ComposerChipStyle())
-                .help("Attach files (or drop them here)")
+                .help("Attach files or images (or drop or paste them here)")
 
                 ModelPickerButton(store: bridge.configStore)
                     .buttonStyle(ComposerChipStyle())
@@ -385,7 +389,19 @@ struct ComposerView: View {
             add(urls)
             return true
         }
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            // ⌘V with a screenshot, an image or copied files attaches them; a paste with
+            // text in it is left to the text field.
+            pasteMonitor.start {
+                guard focused, Attachments.pasteIsAttachment(.general) else { return false }
+                let urls = Attachments.fromPasteboard(.general)
+                guard !urls.isEmpty else { return false }
+                add(urls)
+                return true
+            }
+        }
+        .onDisappear { pasteMonitor.stop() }
     }
 
     private func pickFiles() {
@@ -417,8 +433,16 @@ private struct AttachmentChips: View {
             HStack(spacing: 6) {
                 ForEach(attachments, id: \.self) { url in
                     HStack(spacing: 6) {
-                        Image(systemName: "doc")
-                            .foregroundStyle(.secondary)
+                        if Attachments.isImage(url), let thumb = NSImage(contentsOf: url) {
+                            Image(nsImage: thumb)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 22, height: 22)
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        } else {
+                            Image(systemName: "doc")
+                                .foregroundStyle(.secondary)
+                        }
                         Text(url.lastPathComponent)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -602,4 +626,29 @@ struct PermissionSheet: View {
         default: return option.name
         }
     }
+}
+
+/// A ⌘V watcher for the composer. SwiftUI's text field takes paste itself and drops an
+/// image on the floor, so the key is seen first here; `handle` returns true when it took
+/// the paste (the event is then swallowed) and false to let the field paste text.
+final class PasteMonitor {
+    private var token: Any?
+
+    func start(_ handle: @escaping () -> Bool) {
+        stop()
+        token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "v", handle() {
+                return nil
+            }
+            return event
+        }
+    }
+
+    func stop() {
+        if let token { NSEvent.removeMonitor(token) }
+        token = nil
+    }
+
+    deinit { stop() }
 }

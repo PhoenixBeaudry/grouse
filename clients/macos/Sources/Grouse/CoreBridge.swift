@@ -45,6 +45,14 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
     let configStore = ConfigStore()
     /// Context ring + breakdown for the chat on screen.
     let contextStore = ContextStore()
+    /// The Assistant's board (My Day), from the core's `onTasks`.
+    let assistant = AssistantStore()
+    /// The detail column shows My Day instead of a chat.
+    @Published var showingMyDay = false
+    /// A new chat that becomes the Assistant thread once the core names it.
+    private var pendingAssistantRename = false
+    /// Text from "New…" waiting for its issue chat to open; sent as its first message.
+    private var pendingIssuePrompt: String?
 
     /// An open whose outcome is not known yet. The core paints a cached transcript
     /// BEFORE it asks the server to bind, so a paint is NOT proof of success: the
@@ -270,6 +278,7 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
     /// peer with its existing core intent.
     func newChat(mode: String? = nil, peer: String? = nil, projectKey: String? = nil) {
         pendingProjectFiling = projectKey
+        showingMyDay = false
         openAttempt = nil
         chat.reset()
         currentSessionId = ""
@@ -290,6 +299,7 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
     }
 
     func open(sessionId: String) {
+        showingMyDay = false
         guard sessionId != currentSessionId else { return }
         unreadIds.remove(sessionId)   // the core clears its own flag when it displays the chat
         // Keep the transcript on screen until the core proves the open landed. A failed
@@ -316,19 +326,24 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
         reconcileTurn(sessionId: sessionId)
     }
 
-    /// Send the composer's text, with any attached files named by local path. Files go
-    /// through the core's upload (`sendPromptWithPaths`): uploaded to the chat's owner, then
-    /// linked after the text. A file that cannot be read aborts the send with an alert.
-    func send(_ text: String, attachments paths: [String] = []) {
+    /// Send the composer's text with its attachments. Images go inline as image blocks
+    /// (the model sees them); other files go through the core's upload
+    /// (`sendPromptWithPaths`): uploaded to the chat's owner, then linked after the text.
+    /// A file that cannot be read aborts the send with an alert.
+    func send(_ text: String, attachments: [URL] = []) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !paths.isEmpty, let core else { return }
+        let (images, paths) = Attachments.split(attachments)
+        guard !trimmed.isEmpty || !images.isEmpty || !paths.isEmpty, let core else { return }
         // A turn may have ended without an end notification; the core has already let
         // it go, so do not keep a dead flag that disables the honest Stop state.
         reconcileTurn()
         // The core echoes the prompt into the transcript itself, so the UI does not add a
         // row: doing both is how a chat doubles its own messages.
         let expect = currentSessionId.isEmpty ? nil : SendExpect(sessionId: currentSessionId)
-        let prompt = Prompt(blocks: trimmed.isEmpty ? [] : [.text(text: trimmed)])
+        var blocks: [PromptBlock] = trimmed.isEmpty ? [] : [.text(text: trimmed)]
+        blocks += images.map { PromptBlock.image(mimeType: $0.mime, data: $0.base64) }
+        let prompt = Prompt(blocks: blocks)
+        NSLog("grouse.send: text=%d images=%d files=%d", trimmed.isEmpty ? 0 : 1, images.count, paths.count)
         if paths.isEmpty {
             core.sendPrompt(prompt: prompt, expect: expect)
         } else {
@@ -962,6 +977,10 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
             if currentSessionId.isEmpty && !sessionId.isEmpty {
                 currentSessionId = sessionId
                 reconcileTurn(sessionId: sessionId)
+                if pendingAssistantRename {
+                    pendingAssistantRename = false
+                    rename(sessionId: sessionId, title: assistantTitle)
+                }
             }
             return
         }
@@ -1206,6 +1225,109 @@ struct PermissionPrompt: Identifiable {
 
 /// The advisor's review of the turn that just ended. Not part of the transcript: it is
 /// about the turn, and replaying it as history would have the advisor reviewing itself.
+// MARK: - Assistant (My Day, the board, issue chats)
+
+extension CoreBridge {
+    /// The Assistant chat: the newest chat titled "Assistant", the main wire's first.
+    var assistantSessionId: String? {
+        let named = sessions.filter { $0.title == assistantTitle }
+        let main = named.filter { !owner(for: $0.id).isRoam }
+        return (main.isEmpty ? named : main).max { $0.updatedAt < $1.updatedAt }?.id
+    }
+
+    var onAssistant: Bool {
+        !currentSessionId.isEmpty && currentSessionId == assistantSessionId
+    }
+
+    /// Open the Assistant chat, or start one (renamed "Assistant" once the core names it).
+    func openAssistant() {
+        if let id = assistantSessionId {
+            open(sessionId: id)
+        } else {
+            newChat()
+            pendingAssistantRename = true
+        }
+    }
+
+    func showMyDay() {
+        showingMyDay = true
+        refreshTasks()
+    }
+
+    func refreshTasks() {
+        guard let core else { return }
+        assistant.loading = true
+        coreQueue.async { core.tasksRefresh() }
+    }
+
+    func handleTasks(_ json: String) {
+        let lists = MyDayLists.parse(json: json)
+        assistant.lists = lists
+        assistant.loading = false
+        assistant.loaded = true
+        if !lists.error.isEmpty { status = lists.error }
+        NSLog("grouse.myday: open=%d handed=%d cached=%d", lists.open.count, lists.handed.count,
+              lists.cached ? 1 : 0)
+    }
+
+    /// One tap on Done / Not real: `state` is `done` or `dropped`; the core sends it as
+    /// the user's own verdict, which the assistant learns from.
+    func closeTask(id: String, state: String, resolution: String) {
+        guard let core else { return }
+        coreQueue.async { core.taskClose(id: id, state: state, resolution: resolution) }
+    }
+
+    func snoozeTask(id: String) {
+        guard let core else { return }
+        let until = nextMorning()
+        coreQueue.async { core.taskSnooze(id: id, until: until, reason: "snoozed on the Mac") }
+    }
+
+    func answerDecision(id: String, option: String) {
+        guard let core else { return }
+        coreQueue.async { core.decisionAnswer(id: id, option: option) }
+    }
+
+    func decidePrepared(id: String, hash: String, verdict: String) {
+        guard let core else { return }
+        coreQueue.async { core.preparedDecide(id: id, content: hash, verdict: verdict) }
+    }
+
+    /// Send a drafted reply. Who it goes to was confirmed in the send sheet; the core
+    /// binds the send to exactly these recipients.
+    func sendPrepared(id: String, prepared: Prepared) {
+        guard let core else { return }
+        NSLog("grouse.myday: sending the prepared reply on %@", id)
+        coreQueue.async {
+            core.preparedSend(id: id, content: prepared.hash, to: prepared.sendTo, cc: prepared.sendCc)
+        }
+    }
+
+    /// Talk about one item in its own issue chat; the chat opens on `onThreadReady`.
+    func discussItem(_ item: TaskItem) {
+        guard let core else { return }
+        coreQueue.async { core.openIssue(itemId: item.id) }
+    }
+
+    /// File something new in its own issue chat, `text` as its first message.
+    func newIssue(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let core else { return }
+        pendingIssuePrompt = t
+        coreQueue.async { core.newIssue(text: t) }
+    }
+
+    func handleThreadReady(label: String, sessionId: String) {
+        NSLog("grouse.myday: thread ready label=%@", label)
+        open(sessionId: sessionId)
+        if let prompt = pendingIssuePrompt {
+            pendingIssuePrompt = nil
+            send(prompt)
+        }
+        listSessions()
+    }
+}
+
 struct AdvisorReport: Identifiable {
     let id = UUID()
     let sessionId: String
