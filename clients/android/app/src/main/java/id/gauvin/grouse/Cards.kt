@@ -92,8 +92,8 @@ internal fun CardRow(cm: ConnectionManager, card: ChatCard, text: String, toChat
                     )
                     card.type == "call" -> TaskRow(
                         t,
-                        onDone = { cm.closeTask(t.id, "done", "done from a card") },
-                        onDrop = { cm.closeTask(t.id, "dropped", "not real, from a card") },
+                        onDone = { cm.closeTask(t.id, "done", "") },
+                        onDrop = { cm.closeTask(t.id, "dropped", "") },
                         onSnooze = { cm.snoozeTask(t.id, nextMorning().toString(), "snoozed from a card") },
                         onAnswer = { option -> cm.answerDecision(t.id, option) },
                         onPrepared = { p, verdict ->

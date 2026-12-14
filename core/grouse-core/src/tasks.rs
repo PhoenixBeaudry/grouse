@@ -245,11 +245,17 @@ pub(crate) fn iso_to_epoch(at: &str) -> i64 {
     days * 86_400 + hour * 3600 + minute * 60 + second - offset_seconds
 }
 
+/// Closing from the app is always the user's own word, so it goes to `state_verdict`
+/// (not `state_close`, which the assistant's runs use): the server records it as his
+/// verdict and learns from it, and no recipe may call that tool. `state` is the app's
+/// `done` or `dropped`; anything but `done` is "not real". `resolution` may be empty
+/// (a one-tap close), a reason chip, a note, or "chip — note".
 pub(crate) fn close_params(wire: &str, id: &str, state: &str, resolution: &str) -> Value {
+    let verdict = if state == "done" { "done" } else { "not_real" };
     tool_params(
         wire,
-        "state_close",
-        json!({ "id": id, "state": state, "resolution": resolution }),
+        "state_verdict",
+        json!({ "id": id, "verdict": verdict, "resolution": resolution }),
     )
 }
 
@@ -1212,6 +1218,13 @@ mod tests {
         assert_eq!(
             close_params("s", "i1", "done", "sent it")["arguments"]["id"],
             "i1"
+        );
+        let not_real = close_params("s", "i1", "dropped", "");
+        assert_eq!(not_real["name"], format!("{EXTENSION_KEY}__state_verdict"));
+        assert_eq!(not_real["arguments"]["verdict"], "not_real");
+        assert_eq!(
+            close_params("s", "i1", "done", "")["arguments"]["verdict"],
+            "done"
         );
         assert_eq!(
             snooze_params("s", "i1", "2026-11-02T15:00:00Z", "later")["arguments"]["until"],

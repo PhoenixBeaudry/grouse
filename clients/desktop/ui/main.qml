@@ -1178,69 +1178,12 @@ Controls.ApplicationWindow {
         id: gooseConfigDialog
     }
 
-    // Closing an item from My Day. The outcome line is REQUIRED even though the tool
-    // accepts an empty one: an item closed with no line is exactly what makes the next
-    // briefing raise it again, so the primary button stays disabled until there is one.
-    Controls.Dialog {
+    // Closing an item from My Day: no typing needed. Done closes on "Close it"; Not real
+    // closes on any reason chip or on "Drop it". The note is optional, and the assistant
+    // learns from the verdict, the chip and the note (assistant-state feedback.py).
+    CloseItemDialog {
         id: closeItemDialog
-        property string itemId: ""
-        property string itemTitle: ""
-        property string itemState: "done"
-        readonly property bool closing: itemState === "done"
-        modal: true
-        width: 440
-        height: 260
-        title: closing ? qsTr("Done: %1").arg(itemTitle)
-                       : qsTr("Not real: %1").arg(itemTitle)
-
-        function openItem(id, title, state) {
-            itemId = id
-            itemTitle = title.length > 60 ? title.substring(0, 60) + "…" : title
-            itemState = state
-            outcomeField.text = ""
-            open()
-            outcomeField.focus = true
-        }
-        function submit() {
-            const note = outcomeField.text.trim()
-            if (note.length === 0)
-                return
-            Mgr.closeTask(itemId, itemState, note)
-            close()
-        }
-
-        contentItem: ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
-            Controls.Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: closeItemDialog.closing
-                      ? qsTr("One line on what happened. The assistant records it as the outcome, "
-                             + "which is what keeps the next briefing from raising this again.")
-                      : qsTr("One line on why this was never a real task. The assistant learns "
-                             + "from it and won't raise it again.")
-                color: Kirigami.Theme.disabledTextColor
-                font.pixelSize: Math.max(11, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.9))
-                renderType: Text.NativeRendering
-            }
-            Controls.TextField {
-                id: outcomeField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Outcome")
-                onAccepted: closeItemDialog.submit()
-            }
-        }
-        footer: Controls.DialogButtonBox {
-            Controls.Button {
-                text: closeItemDialog.closing ? qsTr("Close it") : qsTr("Drop it")
-                enabled: outcomeField.text.trim().length > 0
-                onClicked: closeItemDialog.submit()
-            }
-            Controls.Button {
-                text: qsTr("Cancel")
-                onClicked: closeItemDialog.close()
-            }
-        }
+        onCloseRequested: (id, state, resolution) => Mgr.closeTask(id, state, resolution)
     }
 
     // Save-dialog for exporting a session's JSON (the URL-to-path strip mirrors

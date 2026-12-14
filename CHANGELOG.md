@@ -6,6 +6,13 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — closing needs no typing
+
+- **Android and Linux desktop:** **Done** and **Not real** no longer ask for a typed line.
+  Not real offers four reasons (Not mine, Already handled, Just a notification, Spam or
+  marketing), each one tap; a note is optional. Closes from the app go to the assistant as your own
+  verdict (`state_verdict`, a tool its scheduled runs cannot call), which it learns from.
+
 ### Changed — a slimmer Assistant board
 
 - **Android and Linux desktop:** the board above the Assistant chat is one line, such as
