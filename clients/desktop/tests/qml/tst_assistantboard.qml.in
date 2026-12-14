@@ -2,8 +2,9 @@ import QtQuick
 import QtTest
 import "@CARD_UI_URL@"
 
-// The pinned board's three counts over the stub Mgr's fixture (tests/qml/tst_qml.cpp
-// setMyDay): three open rows, none waiting on anyone, one handed task in review.
+// The pinned board: what counts as needing him now, and the one line it collapses to.
+// The stub Mgr's fixture (tests/qml/tst_qml.cpp setMyDay) has three open rows, none
+// asking anything and none due near today, and one handed task in review.
 TestCase {
     id: tc
     name: "AssistantBoard"
@@ -15,24 +16,41 @@ TestCase {
         AssistantBoard { width: 560 }
     }
 
-    function findAll(item, name, out) {
-        if (item.objectName === name)
-            out.push(item)
-        for (let i = 0; i < item.children.length; i++)
-            findAll(item.children[i], name, out)
-        return out
-    }
-
-    function test_countsAndTopRows() {
+    function makeBoard() {
         const board = boardComp.createObject(tc)
         verify(board !== null, "AssistantBoard failed to instantiate")
         wait(50)
-        compare(board.callRows.length, 3)
+        return board
+    }
+
+    function test_needsYouIsAskedDraftedOrDueSoon() {
+        const board = makeBoard()
+        const today = new Date(2026, 11, 13).getTime()
+        verify(board.needsYou({ decision: { state: "open" } }, today))
+        verify(board.needsYou({ prepared: { state: "ready", stale: false } }, today))
+        verify(!board.needsYou({ prepared: { state: "ready", stale: true } }, today))
+        verify(board.needsYou({ dueAt: "2026-12-15" }, today))
+        verify(board.needsYou({ dueAt: "2026-12-11T09:00:00Z" }, today))
+        verify(!board.needsYou({ dueAt: "2026-10-01" }, today))
+        verify(!board.needsYou({ dueAt: "2027-02-01" }, today))
+        verify(!board.needsYou({}, today))
+        board.destroy()
+    }
+
+    function test_theLineLeavesOutEmptyGroups() {
+        const board = makeBoard()
+        compare(board.line(4, 1, 1), "4 need you · 1 in progress · 1 waiting on others")
+        compare(board.line(0, 0, 1), "1 waiting on others")
+        compare(board.line(0, 0, 0), "Nothing needs you")
+        board.destroy()
+    }
+
+    function test_theFixtureCollapsesToOneLine() {
+        const board = makeBoard()
+        compare(board.callRows.length, 0)
         compare(board.workingCount, 1)
-        compare(board.waitingCount, 0)
-        const counts = findAll(board, "boardCount", []).map((c) => c.count)
-        compare(counts, [3, 1, 0])
-        compare(findAll(board, "boardRow", []).length, 3)
+        compare(board.summary, "1 in progress")
+        verify(!board.expanded)
         board.destroy()
     }
 }
