@@ -1,0 +1,58 @@
+import QtQuick
+import QtTest
+import "@CARD_UI_URL@"
+
+// Closing needs no typing: the confirm button and each reason chip close at once, and
+// the note, when given, rides along after the chip.
+TestCase {
+    id: tc
+    name: "CloseItemDialog"
+    width: 600
+    height: 500
+
+    Component {
+        id: dialogComp
+        CloseItemDialog {}
+    }
+
+    SignalSpy { id: spy; signalName: "closeRequested" }
+
+    function makeDialog() {
+        const d = dialogComp.createObject(tc)
+        verify(d !== null, "CloseItemDialog failed to instantiate")
+        spy.target = d
+        spy.clear()
+        return d
+    }
+
+    function test_theResolutionIsTheChipTheNoteOrBoth() {
+        const d = makeDialog()
+        compare(d.resolution("", "  "), "")
+        compare(d.resolution("Just a notification", ""), "Just a notification")
+        compare(d.resolution("", " they paid it "), "they paid it")
+        compare(d.resolution("Not mine", "Sam has it"), "Not mine — Sam has it")
+        d.destroy()
+    }
+
+    function test_doneClosesWithNothingTyped() {
+        const d = makeDialog()
+        d.openItem("itm_1", "Pay the invoice", "done")
+        d.finish("")
+        compare(spy.count, 1)
+        compare(spy.signalArguments[0][0], "itm_1")
+        compare(spy.signalArguments[0][1], "done")
+        compare(spy.signalArguments[0][2], "")
+        d.destroy()
+    }
+
+    function test_aReasonChipClosesNotRealInOneTap() {
+        const d = makeDialog()
+        d.openItem("itm_2", "Weekly digest", "dropped")
+        compare(d.reasons.length, 4)
+        d.finish(d.reasons[2])
+        compare(spy.count, 1)
+        compare(spy.signalArguments[0][1], "dropped")
+        compare(spy.signalArguments[0][2], "Just a notification")
+        d.destroy()
+    }
+}

@@ -169,7 +169,7 @@ Rectangle {
                         visible: !entry.answering
                         text: qsTr("Done")
                         flat: true
-                        onClicked: Mgr.closeTask(entry.row.id, "done", "done from a card")
+                        onClicked: Mgr.closeTask(entry.row.id, "done", "")
                     }
                     Controls.Button {
                         visible: !entry.answering

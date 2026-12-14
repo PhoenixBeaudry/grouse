@@ -97,7 +97,6 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
     var adding by remember { mutableStateOf(false) }
     var addText by rememberSaveable { mutableStateOf("") }
     var closeState by remember { mutableStateOf("done") }
-    var closeNote by rememberSaveable { mutableStateOf("") }
 
     // Paint what this device last showed, then refresh: the cached board is a disk read
     // and one callback, so the tab has rows immediately instead of a spinner, and it is
@@ -288,13 +287,13 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                                 TaskRow(
                                     t,
                                     modifier = nested,
-                                    onDone = { closing = t; closeState = "done"; closeNote = "" },
+                                    onDone = { closing = t; closeState = "done" },
                                     onAnswer = { option -> cm.answerDecision(t.id, option) },
                                     onPrepared = { p, verdict ->
                                     if (verdict == "send") cm.sendPrepared(t.id, p)
                                     else cm.decidePrepared(t.id, p.hash, verdict)
                                 },
-                                    onDrop = { closing = t; closeState = "dropped"; closeNote = "" },
+                                    onDrop = { closing = t; closeState = "dropped" },
                                     onSnooze = {
                                         // Snooze to tomorrow morning, not "+24h": the point is
                                         // to be quiet overnight and be back before the 06:00
@@ -316,8 +315,8 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
                     TaskRow(
                         t,
                         snoozed = true,
-                        onDone = { closing = t; closeState = "done"; closeNote = "" },
-                        onDrop = { closing = t; closeState = "dropped"; closeNote = "" },
+                        onDone = { closing = t; closeState = "done" },
+                        onDrop = { closing = t; closeState = "dropped" },
                         onSnooze = {
                             // "Wake" is a snooze into the past: the server's own wake pass
                             // (rank/maintain) flips it back to open, and until that runs the
@@ -339,40 +338,11 @@ fun MyDayScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> U
     }
 
     closing?.let { t ->
-        val isDone = closeState == "done"
-        AlertDialog(
-            onDismissRequest = { closing = null },
-            title = { Text(if (isDone) "Done: ${t.title.take(60)}" else "Not real: ${t.title.take(60)}") },
-            text = {
-                Column {
-                    Text(
-                        if (isDone) "One line on what happened. The assistant records it as the outcome, " +
-                            "which is what keeps the next briefing from raising this again."
-                        else "One line on why this was never a real task. The assistant learns from it and " +
-                            "won't raise it again.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = closeNote,
-                        onValueChange = { closeNote = it },
-                        label = { Text("Outcome") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = closeNote.isNotBlank(),
-                    onClick = {
-                        cm.closeTask(t.id, closeState, closeNote.trim())
-                        closing = null
-                    },
-                ) { Text(if (isDone) "Close it" else "Drop it") }
-            },
-            dismissButton = { TextButton(onClick = { closing = null }) { Text("Cancel") } },
+        CloseItemDialog(
+            title = t.title,
+            state = closeState,
+            onClose = { resolution -> cm.closeTask(t.id, closeState, resolution); closing = null },
+            onCancel = { closing = null },
         )
     }
 }

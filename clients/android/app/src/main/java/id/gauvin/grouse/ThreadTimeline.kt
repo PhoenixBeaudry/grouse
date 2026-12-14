@@ -182,13 +182,10 @@ fun ThreadTimelineScreen(cm: ConnectionManager, nav: NavController, label: Strin
                 Column {
                     Text(row.text, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
-                    // The note is REQUIRED by the workflow even though the tool accepts an
-                    // empty one: a card closed with no line is what makes the next briefing
-                    // re-raise it.
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
-                        label = { Text("What settled it") },
+                        label = { Text("What settled it (optional)") },
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
                     )
@@ -196,7 +193,6 @@ fun ThreadTimelineScreen(cm: ConnectionManager, nav: NavController, label: Strin
             },
             confirmButton = {
                 TextButton(
-                    enabled = note.isNotBlank(),
                     onClick = {
                         cm.closeTask(row.id, "done", note.trim())
                         cm.refreshTasks()
