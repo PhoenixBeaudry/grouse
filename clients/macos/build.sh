@@ -145,6 +145,10 @@ echo "== assembling $APP =="
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$PKG_DIR/.build/debug/Grouse" "$APP/Contents/MacOS/Grouse"
+# The icon is the desktop's SVG (the one copy of the artwork), rendered to an .icns here so
+# the two can never drift. A failure leaves the app without an icon, never unbuilt.
+swift "$PKG_DIR/make-icon.swift" "$REPO_ROOT/clients/desktop/data/hicolor/scalable/apps/id.gauvin.Grouse.svg" \
+    "$APP/Contents/Resources/AppIcon.icns" || echo "note: icon not built; the app has the generic icon"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -155,6 +159,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>id.gauvin.grouse.macos</string>
     <key>CFBundleExecutable</key><string>Grouse</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
