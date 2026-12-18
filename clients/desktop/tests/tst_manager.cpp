@@ -108,7 +108,14 @@ void TstManager::discussingAnItemLeavesTheComposerEmpty()
     QSignalSpy drafts(&mgr, &Manager::draftRequested);
     mgr.discussItem(QStringLiteral("itm_c"), QStringLiteral("Renew the passport"), QString());
     QVERIFY(!drafts.isEmpty());
-    QCOMPARE(drafts.last().first().toString(), QString());
+    // With a real core the item opens its own ISSUE chat via grouse_open_issue and the
+    // composer stays empty; without one (no libgrouse_core.so reachable) the legacy
+    // assistant fallback still names the item.
+    CoreBridge *bridge = CoreBridge::instance();
+    const bool issuePath = bridge->isAvailable() && bridge->api().grouse_open_issue;
+    QCOMPARE(drafts.last().first().toString(),
+             issuePath ? QString()
+                       : QStringLiteral("About item itm_c (Renew the passport): "));
 }
 
 // The core's own cases (tasks::issue_tests): the panel above an issue chat finds its item
@@ -948,7 +955,10 @@ void TstManager::cardPinStatusIsFormattedAndActionable()
              refusal.value(QStringLiteral("message")).toString());
     mgr.dismissRoamPinRefusal();
     QVERIFY(mgr.roamPinRefusal().isEmpty());
-    QVERIFY(mgr.roamCardPins().isEmpty());                    // no core loaded
+    // Pins come from the loaded core's store, which on a dev machine holds real
+    // peers; only the no-core fallback is guaranteed empty.
+    if (!CoreBridge::instance()->isAvailable())
+        QVERIFY(mgr.roamCardPins().isEmpty());
     QVERIFY(!mgr.clearRoamCardPin(QStringLiteral("nas"), QStringLiteral("typo")));
 }
 
