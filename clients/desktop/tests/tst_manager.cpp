@@ -42,6 +42,7 @@ private slots:
     void itemStreamDrivesTheModel();
     void aPaintThatDropsRowsResetsTheModel();
     void anAgentCardRowCarriesTheCard();
+    void anAdvisorRowCarriesItsSeverity();
     void discussingAnItemLeavesTheComposerEmpty();
     void anIssueLabelMatchesTheCoreSpelling();
     void openFailureIsVisibleInStatus();
@@ -99,6 +100,38 @@ void TstManager::anAgentCardRowCarriesTheCard()
     QCOMPARE(card.value("items").toList().first().toMap().value("id").toString(),
              QStringLiteral("itm_s"));
     QVERIFY(!m->row(1).contains("card"));
+}
+
+/*
+ * The dev advisor's note is an ordinary row whose `detail` is its severity; the
+ * delegate badges the row from `advisorSeverity`, so the mapping must carry it
+ * and must not leak the key onto a normal agent row.
+ */
+void TstManager::anAdvisorRowCarriesItsSeverity()
+{
+    Manager mgr;
+    auto *m = qobject_cast<MessageListModel *>(mgr.messageModel());
+    QVERIFY(m != nullptr);
+
+    mgr.coreOnItem(QStringLiteral(R"({"Reset":{"session_id":"s1"}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"a1","kind":"Advisor","text":"The token check is bypassed on reconnect.","detail":"blocker","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"a2","kind":"Advisor","text":"Consider naming this helper more clearly.","detail":"nit","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"m1","kind":"Agent","text":"Done.","detail":"","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(R"({"Window":{"oldest_id":"a1","has_older":false}})"));
+
+    QCOMPARE(m->count(), 3);
+    QCOMPARE(m->row(0).value("role").toString(), QStringLiteral("advisor"));
+    QCOMPARE(m->row(0).value("text").toString(),
+             QStringLiteral("The token check is bypassed on reconnect."));
+    QCOMPARE(m->row(0).value("advisorSeverity").toString(), QStringLiteral("blocker"));
+    QCOMPARE(m->row(1).value("role").toString(), QStringLiteral("advisor"));
+    QCOMPARE(m->row(1).value("advisorSeverity").toString(), QStringLiteral("nit"));
+    QCOMPARE(m->row(2).value("role").toString(), QStringLiteral("agent"));
+    QVERIFY(m->row(2).value("advisorSeverity").toString().isEmpty());
+    QVERIFY(!m->row(2).contains("advisorSeverity"));
 }
 
 // An item opens its own ISSUE chat, which already knows what it is about, so nothing is

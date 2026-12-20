@@ -474,6 +474,10 @@ QVariantMap TranscriptProjection::rowFromItem(const QJsonObject &item)
                     {"html", QString()}, {"seq", seq}};
     if (role == QLatin1String("thought"))
         row["thought"] = true;
+    // The advisor's note carries its severity in `detail`; the delegate badges the
+    // row from `advisorSeverity`, so surface it here (and nowhere else).
+    if (role == QLatin1String("advisor"))
+        row["advisorSeverity"] = detail;
     // A card a server posted into the chat (docs/CARDS.md): the core has already
     // validated and bounded it and removed its block from `text`. The row stays an
     // agent row; the delegate draws the card instead of the bubble when this is set.
