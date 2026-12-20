@@ -380,10 +380,17 @@ fill.
 
 #### The background fill
 
-After any load that leaves a backlog, the core walks the rest of the conversation
-in one page per `FILL_DELAY_MS` (600 ms) — but only while that chat is the one on
-screen and idle. It is a background reader, not a sync: leaving the chat ends it,
-and the next open resumes from the cache.
+After a load that leaves a small backlog, the core walks it in one page per
+`FILL_DELAY_MS` (600 ms) — but only while that chat is the one on screen and
+idle, only while the backlog fits `FILL_MAX_BACKLOG`, and only while the next
+page would ask for at most `FILL_MAX_TAIL`. It is a background reader, not a
+sync: leaving the chat ends it, and the next open resumes from the cache. The
+bound matters because the server has no backwards cursor: filling a huge thread
+means re-streaming its whole history on the live wire, in a series of growing
+replays (a 2,110-message replay measured 4.4 s). A live session that opened a
+5,580-message Assistant thread then saw the next chat's `session/load` stay
+unanswered for 30+ s; the fill's in-flight page is the likely blocker. Deeper
+history is fetched on demand by `load_older` when the reader scrolls back.
 
 #### The cache
 
@@ -398,8 +405,8 @@ Cold open, end to end:
 1. the cache paints instantly (`Reset` + the newest window + `Window`);
 2. the load's bound-tail reply merges or replaces by id, ingested silently, and
    reports the backlog;
-3. `load_older` / the background fill fetch the history behind it, a page at a
-   time, until the origin.
+3. `load_older` (and the bounded background fill for a small backlog) fetches the
+   history behind it, a page at a time, until the origin.
 
 **The catch-up is ingested SILENTLY** (grouse#18). While the replay is in flight
 the store takes every row but emits nothing; the load's completion paints the
@@ -414,7 +421,8 @@ tail starts past the cache (the chat gained more than `REPLAY_TAIL` messages sin
 was cached), the tail is kept as the transcript and the cached rows in front of it are
 dropped (`TranscriptStore::keep_merge_tail`). The tail is the newest part of the chat
 and correct on its own; the reply's `replaySkipped` marks everything before it as the
-server's backlog, which the background fill pages in. Until 2026-12-09 a gap cleared
+server's backlog, which `load_older` pages in (the background fill does so only for
+a small backlog). Until 2026-12-09 a gap cleared
 the store and replayed the WHOLE session in one request — 4.4 s for 2,110 messages,
 with a progress bar, and an empty or older chat when that request failed. A gap
 whose load delivered no rows keeps the cache paint.

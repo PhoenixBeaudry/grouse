@@ -48,8 +48,11 @@ Controls.Dialog {
     onOpened: {
         dialog.chosenProvider = "";
         dialog.customOpen = false;
-        dialog.search.text = "";
-        dialog.customField.text = dialog.currentModel;
+        // `search` / `customField` are ids inside the dialog's contentItem, not
+        // properties of the dialog object: `dialog.search` is undefined and threw
+        // a TypeError on every open, leaving the previous search and custom model.
+        search.text = "";
+        customField.text = dialog.currentModel;
     }
 
     /// Which provider's models to draw: the tapped one, else the applied one if it
@@ -60,7 +63,13 @@ Controls.Dialog {
         for (var i = 0; i < dialog.providerChoices.length; i++)
             if (dialog.providerChoices[i].value === dialog.currentProvider)
                 return dialog.currentProvider;
-        return dialog.providerChoices.length > 0 ? dialog.providerChoices[0].value : "";
+        // The applied provider is not in the filtered chip list (or the list is
+        // empty): keep it as the selection so the model list drawn is ITS model
+        // list. Falling back to the first chip left `modelsReady` false forever
+        // — "Loading this provider's models…" with the models never shown.
+        if (dialog.currentProvider.length > 0 || dialog.providerChoices.length === 0)
+            return dialog.currentProvider;
+        return dialog.providerChoices[0].value;
     }
     /// The model list in `modelChoices` belongs to the APPLIED provider; while a
     /// tap is in flight for another one there is nothing honest to draw.
@@ -209,7 +218,7 @@ Controls.Dialog {
             icon.name: "document-edit"
             onClicked: {
                 dialog.customOpen = true;
-                dialog.customField.forceActiveFocus();
+                customField.forceActiveFocus();
             }
         }
         RowLayout {

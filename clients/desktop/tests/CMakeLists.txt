@@ -67,6 +67,10 @@ configure_file(qml/tst_closeitemdialog.qml.in
 # decoded image, so the runner can never be left chasing a resize).
 configure_file(qml/tst_imagecard.qml.in
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_imagecard.qml @ONLY)
+# ModelPickerDialog: the list-first model sheet (property-only; no Mgr stub).
+set(MODELPICKER_UI_URL "file://${CMAKE_CURRENT_SOURCE_DIR}/../ui")
+configure_file(qml/tst_modelpicker.qml.in
+    ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_modelpicker.qml @ONLY)
 # Plain QML tests pass through unchanged (no placeholders).
 configure_file(qml/tst_combobox.qml
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_combobox.qml COPYONLY)

@@ -659,6 +659,125 @@ fn a_tail_first_open_pages_the_rest_of_the_history_from_the_wire() {
     core.disconnect();
 }
 
+/// A huge backlog must NOT start a background fill: goose has no backwards
+/// cursor, so filling a big thread re-streams its whole history on the live
+/// wire, and the next chat opened during that replay sits behind its
+/// `session/load` (2026-12-20: a 5,580-message Assistant thread's fill made the
+/// following chats paint zero rows for tens of seconds). It stays on demand.
+#[test]
+fn a_large_backlog_does_not_start_a_background_fill() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    *server.history.lock() = 1000;
+
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "transient ready");
+
+    core.open_session("sess-big".to_string());
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "open ready");
+    assert_eq!(
+        server.frames_for("session/load").len(),
+        1,
+        "the open makes exactly one bounded load"
+    );
+    assert!(core.window().has_older, "the server still holds the history behind the open");
+
+    // More than one FILL_DELAY_MS: a fill that was going to start has started.
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(
+        server.frames_for("session/load").len(),
+        1,
+        "a deep backlog must not be filled in the background"
+    );
+
+    // Scrolling back still pages on demand through the same wire. The first
+    // calls are answered from the store (the open's 80 rows are 20 more than
+    // the 60-row client window); once that runs out, a page is requested.
+    let before = server.frames_for("session/load").len();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && server.frames_for("session/load").len() == before {
+        core.load_older(120);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let frames = server.frames_for("session/load");
+    assert!(
+        frames.len() > before,
+        "load_older must fetch a page on demand once the store is exhausted"
+    );
+    let tail = frames
+        .last()
+        .and_then(|f| f.pointer("/params/_meta/replayTail"))
+        .and_then(Value::as_u64);
+    assert!(
+        tail.is_some_and(|t| t > 80),
+        "the on-demand page asks for a longer tail: {tail:?}"
+    );
+
+    core.disconnect();
+}
+
+/// A backlog that fits the bound still completes in the background, so a short
+/// scroll-back on a small chat stays instant.
+#[test]
+fn a_small_backlog_still_fills_in_the_background() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    *server.history.lock() = 150;
+
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "transient ready");
+
+    core.open_session("sess-small".to_string());
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "open ready");
+    let first = server
+        .frames_for("session/load")
+        .first()
+        .cloned()
+        .expect("the open's session/load");
+    assert_eq!(
+        first
+            .pointer("/params/_meta/replayTail")
+            .and_then(Value::as_u64),
+        Some(80),
+        "the open itself is bounded"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && core.transcript().len() < 150 {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(core.transcript().len(), 150, "the small backlog was filled");
+    let frames = server.frames_for("session/load");
+    assert!(
+        frames.len() >= 2,
+        "the background fill fetched the rest over the wire"
+    );
+    let tail = frames
+        .last()
+        .and_then(|f| f.pointer("/params/_meta/replayTail"))
+        .and_then(Value::as_u64);
+    assert!(
+        tail.is_some_and(|t| t > 80 && t <= 480),
+        "the fill's page is bounded: {tail:?}"
+    );
+    // The store now reaches the origin, so walking back to it needs no wire
+    // page: the cursor settles from the store itself.
+    let before_scroll = frames.len();
+    core.load_older(200);
+    assert!(!core.window().has_older, "the origin is in the store now");
+    assert_eq!(
+        server.frames_for("session/load").len(),
+        before_scroll,
+        "reaching the store's origin must not ask the wire again"
+    );
+
+    core.disconnect();
+}
+
 // ---------------------------------------------------------------------------
 // Directory cache: a cold start emits the cached session names immediately
 // ---------------------------------------------------------------------------

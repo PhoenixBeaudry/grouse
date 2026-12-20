@@ -1,0 +1,148 @@
+import QtQuick
+import QtTest
+import QtQuick.Controls as Controls
+import "@MODELPICKER_UI_URL@"
+
+// ModelPickerDialog (grouse#52) — the list-first model sheet. The regression:
+// its onOpened handler addressed the search/custom fields as `dialog.search` /
+// `dialog.customField` (they are ids inside the content item, not dialog
+// properties), so every open threw a TypeError before resetting the search and
+// custom-model text, and "Custom model…" threw instead of focusing the field.
+TestCase {
+    id: tc
+    name: "ModelPickerDialog"
+    when: windowShown
+
+    Component {
+        id: windowComp
+        Controls.ApplicationWindow {
+            id: win
+            width: 900
+            height: 700
+            visible: true
+            property QtObject pickerRef: picker
+            property string lastModel: ""
+            property string lastProvider: ""
+
+            ModelPickerDialog {
+                id: picker
+                providerChoices: [
+                    { value: "opencode-go", name: "OpenCode Go" },
+                    { value: "anthropic", name: "Anthropic" }
+                ]
+                modelChoices: [
+                    { value: "glm-5.3", name: "GLM 5.3" },
+                    { value: "mistral-5-nano", name: "Mistral 5 Nano" }
+                ]
+                currentProvider: "opencode-go"
+                currentModel: "mistral-5-nano"
+                onModelPicked: (value) => { win.lastModel = value }
+                onProviderPicked: (value) => { win.lastProvider = value }
+            }
+        }
+    }
+
+    function findBy(item, pred) {
+        if (!item)
+            return null
+        if (pred(item))
+            return item
+        const kids = item.children
+        if (!kids)
+            return null
+        for (let i = 0; i < kids.length; ++i) {
+            const found = findBy(kids[i], pred)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function searchField(picker) {
+        return findBy(picker.contentItem, (it) => it.placeholderText === "Search models…")
+    }
+    function customField(picker) {
+        return findBy(picker.contentItem, (it) => it.placeholderText === "Model id")
+    }
+    function modelRow(picker, label) {
+        return findBy(picker.contentItem, (it) => it.label === label)
+    }
+
+    function openWindow() {
+        const w = createTemporaryObject(windowComp, null)
+        verify(w)
+        wait(100)
+        verify(w.pickerRef)
+        w.pickerRef.open()
+        wait(200)
+        return w
+    }
+
+    function test_opensWithCurrentPickAndModelList() {
+        const w = openWindow()
+        const picker = w.pickerRef
+        compare(picker.visible, true)
+        compare(picker.opened, true)
+        compare(picker.selectedProvider, "opencode-go")
+        compare(picker.modelsReady, true, "the model list must not sit in Loading forever")
+        verify(searchField(picker) !== null)
+        compare(searchField(picker).text, "")
+        verify(customField(picker) !== null)
+        compare(customField(picker).text, "mistral-5-nano")
+        // Both model rows are realized, so the list really displays.
+        verify(modelRow(picker, "GLM 5.3") !== null)
+        verify(modelRow(picker, "Mistral 5 Nano") !== null)
+        picker.close()
+    }
+
+    function test_reopenResetsSearchAndCustomField() {
+        const w = openWindow()
+        const picker = w.pickerRef
+        searchField(picker).text = "GLM"
+        picker.close()
+        wait(50)
+        picker.currentModel = "glm-5.3"
+        wait(50)
+        picker.open()
+        wait(200)
+        compare(searchField(picker).text, "", "the old search must not survive a reopen")
+        compare(customField(picker).text, "glm-5.3")
+        picker.close()
+    }
+
+    function test_pickingModelEmitsAndCloses() {
+        const w = openWindow()
+        const picker = w.pickerRef
+        const row = modelRow(picker, "GLM 5.3")
+        verify(row !== null)
+        mouseClick(row)
+        wait(100)
+        compare(w.lastModel, "glm-5.3")
+        compare(picker.visible, false)
+    }
+
+    function test_customModelRowFocusesTheField() {
+        const w = openWindow()
+        const picker = w.pickerRef
+        const customRow = findBy(picker.contentItem, (it) => it.text === "Custom model…")
+        verify(customRow !== null)
+        mouseClick(customRow)
+        wait(150)
+        compare(picker.customOpen, true)
+        verify(customField(picker) !== null)
+        compare(customField(picker).activeFocus, true)
+        picker.close()
+    }
+
+    function test_unlistedCurrentProviderStillShowsItsModels() {
+        const w = openWindow()
+        const picker = w.pickerRef
+        picker.providerChoices = [{ value: "anthropic", name: "Anthropic" }]
+        picker.currentProvider = "a-provider-not-in-the-list"
+        wait(50)
+        compare(picker.selectedProvider, "a-provider-not-in-the-list")
+        compare(picker.modelsReady, true,
+                "an unmatched current provider must not freeze the sheet on Loading")
+        picker.close()
+    }
+}

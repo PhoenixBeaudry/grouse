@@ -954,6 +954,21 @@ const PAGE_MESSAGES: usize = 120;
 /// is reading the recent part, and each page re-reads the session server-side.
 const FILL_DELAY_MS: u64 = 600;
 
+/// Largest backlog the background fill chases on its own. Past this the server
+/// has no backwards cursor, so reaching the origin means re-streaming the whole
+/// conversation over the live wire: the geometric tail makes a huge thread's
+/// fill a series of multi-thousand-message replays (a 2,110-message replay
+/// measured 4.4 s). The fill's in-flight page is the likely blocker when a
+/// live session opened a 5,580-message thread and the next chat's `session/load`
+/// stayed unanswered for 30+ s. A deeper history is fetched on demand by
+/// `load_older` when the reader scrolls back.
+const FILL_MAX_BACKLOG: usize = PAGE_MESSAGES;
+
+/// Largest trailing window a background-fill page may ask the wire for. Guards
+/// the case where the store already holds many rows: `held + PAGE_MESSAGES`
+/// would otherwise re-stream all of them with nobody waiting.
+const FILL_MAX_TAIL: usize = 4 * PAGE_MESSAGES;
+
 /// Pages that may fail before the cursor closes for this open. A wire that
 /// cannot serve a page must not turn scroll-back into a retry storm; the next
 /// open re-probes from scratch.
