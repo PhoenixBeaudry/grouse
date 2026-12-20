@@ -55,6 +55,10 @@ anyone else, can do nothing a board row could not already do.
 - Desktop: `ui/CardBubble.qml`, from the row's `card` map.
 - A `call` card shows each issue with its actions; `briefing` and `update` list
   their issues, each opening the issue's conversation.
+- A card's heading collapses and expands it. A card whose named issues have ALL left
+  the board (Done, Not real, expired) starts collapsed — once a complete, live board is
+  known, so a not-yet-loaded or failed refresh never looks like "closed". Tapping the
+  heading shows the card's body and the struck-through issue again.
 
 ## Organising chats
 

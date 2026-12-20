@@ -860,6 +860,10 @@ class ConnectionManager private constructor(context: Context) {
     /** A refresh is outstanding (spinner on the tab's refresh affordance). A CACHED board
      *  does not clear it: those rows are the last answer, the live one is still coming. */
     val tasksLoading = mutableStateOf(false)
+    /** True when [openTasks] came from a complete, live board (not a cache paint, not a
+     *  partial/failed envelope). Chat cards use this so an empty list before the first
+     *  refresh can never read as "every item is closed". */
+    val tasksLoaded = mutableStateOf(false)
     /** One-shot composer text for the NEXT chat to open (My Day's "discuss this item"
      *  hands over `About item <id>: ` so the assistant can look the item up). Consumed
      *  by ChatScreen on entry, never persisted: it is a handoff, not a draft store. */
@@ -2578,6 +2582,7 @@ class ConnectionManager private constructor(context: Context) {
         val root = try { Json.parseToJsonElement(json) as? JsonObject } catch (e: Exception) { null }
         if (root == null) {
             tasksLoading.value = false
+            tasksLoaded.value = false
             tasksError.value = "My Day: unreadable reply from the server"
             return
         }
@@ -2602,6 +2607,7 @@ class ConnectionManager private constructor(context: Context) {
         tasksError.value = errors?.entries?.joinToString("\n") { (section, msg) ->
             "$section: ${msg.jsonPrimitive.contentOrNull ?: "failed"}"
         }?.takeIf { it.isNotBlank() }
+        tasksLoaded.value = !cached && tasksError.value == null
     }
 
     /** One section of the envelope. The rows are already projected by the core

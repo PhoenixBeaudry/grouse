@@ -53,6 +53,7 @@ class ChatMgrStub : public QObject
     Q_PROPERTY(QVariantList config READ config NOTIFY configChanged)
     Q_PROPERTY(QVariantList myDayHanded READ myDayHanded NOTIFY changed)
     Q_PROPERTY(QVariantList myDayOpen READ myDayOpen NOTIFY changed)
+    Q_PROPERTY(bool tasksLoaded READ tasksLoaded NOTIFY changed)
     Q_PROPERTY(QVariantList queuedSends READ queuedSends NOTIFY changed)
     Q_PROPERTY(QVariantList tools READ tools NOTIFY changed)
     Q_PROPERTY(QVariantMap pinnedApps READ pinnedApps NOTIFY changed)
@@ -93,6 +94,7 @@ public:
     QVariantList config() const { return {}; }
     QVariantList myDayHanded() const { return {}; }
     QVariantList myDayOpen() const { return {}; }
+    bool tasksLoaded() const { return false; }
     QVariantList queuedSends() const { return {}; }
     QVariantList tools() const { return {}; }
     QVariantMap pinnedApps() const { return {}; }

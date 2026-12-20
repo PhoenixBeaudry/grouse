@@ -689,6 +689,10 @@ public:
     QString tasksError() const { return m_tasksError; }
     Q_PROPERTY(bool tasksLoading READ tasksLoading NOTIFY tasksChanged)
     bool tasksLoading() const { return m_tasksLoading; }
+    /** True only when `myDayOpen` came from a complete, live board (not a cache paint, not
+     *  a partial/failed envelope): chat cards must not read an unloaded list as all closed. */
+    Q_PROPERTY(bool tasksLoaded READ tasksLoaded NOTIFY tasksChanged)
+    bool tasksLoaded() const { return m_tasksLoaded; }
     /** Show My Day and re-read its lists (a second press just refreshes). */
     Q_INVOKABLE void openMyDay();
     /** Back to the conversation (or the landing page) without touching the wire. */
@@ -1309,6 +1313,7 @@ private:
     int m_replayTotal = 0;      // the server's message count (0 = unknown)
     bool m_myDayVisible = false;
     bool m_tasksLoading = false;
+    bool m_tasksLoaded = false;
     /// Decoded `grouse_activity` lanes: running first, then finished, each newest
     /// first, with `section` / `finished` fields for the panel (buildActivityLanes).
     QVariantList m_activity;

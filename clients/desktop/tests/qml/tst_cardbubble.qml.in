@@ -103,4 +103,63 @@ TestCase {
         compare(b.heading, "Sam answered.")
         compare(b.bodyText, "")
     }
+
+    function findNamed(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        const kids = item.children || []
+        for (let i = 0; i < kids.length; i++) {
+            const hit = findNamed(kids[i], name)
+            if (hit)
+                return hit
+        }
+        return null
+    }
+
+    function test_a_card_whose_issues_have_left_the_board_rests_collapsed() {
+        const b = make({
+            width: 500,
+            card: { type: "update", title: "Agent Plugins spec now 1.1.0", body: "The spec moved.",
+                    items: [ { id: "itm_gone", title: "Angie is waiting" } ] },
+            board: tc.board,
+            boardReady: false,
+        })
+        wait(20)
+        compare(b.stale, false, "before the board is known, nothing is collapsed")
+        compare(b.expanded, true, "a card starts open until the board says otherwise")
+        const openHeight = b.implicitHeight
+        verify(openHeight > 0, "the open card has a measured height")
+        b.boardReady = true
+        wait(20)
+        compare(b.stale, true, "the issue left the board")
+        compare(b.expanded, false, "all issues gone collapses the card")
+        verify(b.implicitHeight < openHeight, "a collapsed card occupies only its heading")
+        const toggle = findNamed(b, "cardToggle")
+        verify(toggle !== null, "no heading toggle on the card")
+        toggle.clicked(null)
+        wait(20)
+        compare(b.expanded, true, "a tap opens the collapsed card")
+        verify(b.implicitHeight > 0, "the opened card has height again")
+        toggle.clicked(null)
+        wait(20)
+        compare(b.expanded, false, "a second tap collapses it again")
+    }
+
+    function test_an_open_card_or_one_with_no_issues_stays_open() {
+        const b = make({
+            card: { type: "update", title: "Partly live", body: "",
+                    items: [ { id: "itm_s", title: "Book the room" },
+                             { id: "itm_gone", title: "Closed thing" } ] },
+            board: tc.board,
+            boardReady: true,
+        })
+        wait(20)
+        compare(b.stale, false, "one open issue keeps the card expanded")
+        compare(b.expanded, true)
+        b.card = { type: "update", title: "No issues", body: "Just text.", items: [] }
+        wait(20)
+        compare(b.expanded, true, "a card with no issues never auto-collapses")
+    }
 }

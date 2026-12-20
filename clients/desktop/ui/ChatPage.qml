@@ -2755,6 +2755,7 @@ Kirigami.Page {
                             card: mdel.messageCard || ({})
                             fallbackText: mdel.messageText
                             board: Mgr.myDayOpen
+                            boardReady: Mgr.tasksLoaded
                         }
 
                         // ---------------- dev advisor note ----------------

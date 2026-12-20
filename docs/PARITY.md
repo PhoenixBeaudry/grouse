@@ -249,6 +249,7 @@ excluded = 33
 | `ui.my-day-prepared` | yes: MyDayScreen.kt#fun PreparedBlock | yes: ui/MyDayPage.qml#Mgr.decidePrepared |
 | `ui.my-day-waiting` | yes: MyDayScreen.kt#fun waitingLabel | yes: src/myday.cpp#waiting on them since |
 | `ui.chat-card` | yes: Cards.kt#fun CardRow | yes: ui/CardBubble.qml#function rowFor |
+| `ui.chat-card-collapse` | yes: Cards.kt#cardAllItemsClosed | yes: ui/CardBubble.qml#readonly property bool stale |
 | `ui.issue-chat` | yes: ConnectionManager.kt#core.openIssue | yes: src/manager.cpp#grouse_open_issue |
 | `ui.new-issue` | yes: MyDayScreen.kt#cm.newIssue | yes: ui/MyDayPage.qml#Mgr.newIssue |
 | `ui.prepared-send` | yes: MyDayScreen.kt#onVerdict("send") | yes: ui/SendDialog.qml#Mgr.sendPrepared |
