@@ -466,6 +466,18 @@ enum LastRow {
     Other,
 }
 
+/// Is the call behind `id` deliberate background work (a `delegate` spawn)?
+///
+/// A delegate is its own phase, never a step of a run (gh#60): it is a separate
+/// session doing its own job, and its child `SubagentStep`s are the progress a
+/// reader watches. `tool_names` is recorded from the call's `_meta` before
+/// `tool_call`, by the dispatcher and on replay, so the grouping decision sees it.
+fn named_background(st: &State, id: &str) -> bool {
+    st.tool_names
+        .get(id)
+        .is_some_and(|name| crate::is_background_work(Some(name.as_str())))
+}
+
 struct State {
     bubbles: Vec<Bubble>,
     /// The bubble the live text stream is currently accumulating into. `None`
@@ -1899,9 +1911,13 @@ impl TranscriptStore {
             // Indexed by id (S-RC-4) so a later tool_update is O(1).
             let row_id = row.tool_call_id.clone();
             let plain = matches!(&kind, ToolCallKind::Plain);
+            let background = named_background(&st, tool_call_id);
             let last = st.bubbles.last().map(|b| match b {
                 // A share is not a step in this loop: the next call opens its own.
                 Bubble::Tool(r, _) if r.file.is_some() => LastRow::Other,
+                // A delegate is its own phase too: never converted into a group, and
+                // never a parent the next ordinary call extends (gh#60).
+                Bubble::Tool(r, _) if named_background(&st, &r.tool_call_id) => LastRow::Other,
                 Bubble::Tool(..) => LastRow::Tool,
                 Bubble::ToolGroup(..) => LastRow::Group,
                 _ => LastRow::Other,
@@ -1948,7 +1964,7 @@ impl TranscriptStore {
                 },
                 _ => 0,
             };
-            let continue_run = run_len > 0 && run_len < MAX_PHASE_CALLS;
+            let continue_run = !background && run_len > 0 && run_len < MAX_PHASE_CALLS;
 
             let idx = if !plain {
                 let bubble = match &kind {
@@ -4144,12 +4160,77 @@ mod tests {
         );
     }
 
+    fn shapes(items: &[crate::Item]) -> Vec<String> {
+        items
+            .iter()
+            .map(|it| match it.kind {
+                ItemKind::Tool => format!("tool:{}", it.id),
+                ItemKind::ToolGroup => format!(
+                    "group:{}",
+                    it.calls
+                        .iter()
+                        .map(|c| c.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join("+")
+                ),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn named_call(store: &TranscriptStore, id: &str, name: &str, title: &str) {
+        store.tool_name(id, name);
+        store.tool_call(title, "{}", id, ToolCallKind::Plain);
+    }
+
     #[test]
-    fn a_grouped_delegate_keeps_its_subagent_steps() {
+    fn a_delegate_is_its_own_phase_never_a_tool_run_child() {
         let (l, _i_evts) = listener();
         let store = TranscriptStore::new(l);
-        store.tool_call("shell", "{}", "t1", ToolCallKind::Plain);
-        store.tool_call("delegate", "{}", "d1", ToolCallKind::Plain);
+        named_call(&store, "t1", "developer__shell", "shell");
+        named_call(&store, "t2", "developer__shell", "shell");
+        named_call(&store, "d1", "delegate", "Delegating the audit");
+        named_call(&store, "t3", "developer__shell", "shell");
+
+        let items = store.rich_transcript();
+        assert_eq!(
+            shapes(&items),
+            vec!["group:t1+t2", "tool:d1", "tool:t3"],
+            "shell, shell, delegate, shell is a group, the delegate alone, then a fresh lone shell: {items:?}"
+        );
+
+        // Cache/replay rebuild must keep the shape: no group contains the delegate.
+        let (l2, _e2) = listener();
+        let reloaded = TranscriptStore::new(l2);
+        reloaded.replace_rich(items.clone(), false);
+        assert_eq!(shapes(&reloaded.rich_transcript()), shapes(&items));
+        assert!(!items.iter().any(|it| {
+            it.kind == ItemKind::ToolGroup && it.calls.iter().any(|c| c.id == "d1")
+        }));
+    }
+
+    #[test]
+    fn a_delegate_first_does_not_join_the_following_run() {
+        let (l, _i_evts) = listener();
+        let store = TranscriptStore::new(l);
+        named_call(&store, "d1", "delegate", "Delegating the audit");
+        named_call(&store, "t1", "developer__shell", "shell");
+        named_call(&store, "t2", "developer__shell", "shell");
+
+        let items = store.rich_transcript();
+        assert_eq!(
+            shapes(&items),
+            vec!["tool:d1", "group:t1+t2"],
+            "a delegate is followed by a fresh run, never a group with it: {items:?}"
+        );
+    }
+
+    #[test]
+    fn a_standalone_delegate_keeps_its_subagent_steps() {
+        let (l, _i_evts) = listener();
+        let store = TranscriptStore::new(l);
+        named_call(&store, "t1", "developer__shell", "shell");
+        named_call(&store, "d1", "delegate", "Delegating the audit");
         store.tool_step(
             "d1",
             crate::SubagentStep {
@@ -4158,42 +4239,33 @@ mod tests {
             },
         );
         let items = store.rich_transcript();
-        let group = items
+        let tool = items
             .iter()
-            .find(|i| i.kind == ItemKind::ToolGroup)
-            .expect("the delegate joined the run");
-        let step_names: Vec<&str> = group
-            .calls
-            .iter()
-            .flat_map(|c| c.steps.iter().map(|s| s.name.as_str()))
-            .collect();
-        assert_eq!(step_names, vec!["read_file"], "{group:?}");
+            .find(|i| i.kind == ItemKind::Tool && i.id == "d1")
+            .expect("the delegate is its own top-level row");
+        assert_eq!(tool.steps[0].name, "read_file", "{tool:?}");
+        assert!(!items.iter().any(|i| i.kind == ItemKind::ToolGroup));
 
-        // The cache/paint path rebuilds each child through `call_to_row`; it used
-        // to reset steps and seq, so a reloaded delegate lost its subagent work.
-        let seqs: Vec<u32> = group.calls.iter().map(|c| c.seq).collect();
-        let rebuilt = super::bubble_from_item(group).expect("the group rebuilds");
-        let Bubble::ToolGroup(calls, _) = rebuilt else {
-            panic!("a group must rebuild as a group");
+        // The cache/paint path rebuilds the row through `call_to_row`; it used to
+        // reset steps and seq, so a reloaded delegate lost its subagent work.
+        let rebuilt = super::bubble_from_item(tool).expect("the delegate row rebuilds");
+        let Bubble::Tool(row, _) = rebuilt else {
+            panic!("a delegate must rebuild as a standalone tool row");
         };
-        assert_eq!(
-            calls.iter().map(|c| c.seq).collect::<Vec<_>>(),
-            seqs,
-            "each child keeps its position"
-        );
-        assert_eq!(calls[1].steps[0].name, "read_file");
+        assert_eq!(row.steps[0].name, "read_file");
+        assert_eq!(row.seq, tool.seq);
 
         let (l2, _e2) = listener();
         let reloaded = TranscriptStore::new(l2);
         reloaded.replace_rich(items, false);
         let after = reloaded.rich_transcript();
-        let group = after
+        let tool = after
             .iter()
-            .find(|i| i.kind == ItemKind::ToolGroup)
-            .expect("the run survives the repaint");
+            .find(|i| i.kind == ItemKind::Tool && i.id == "d1")
+            .expect("the delegate survives the repaint");
         assert_eq!(
-            group.calls[1].steps[0].detail, "src/lib.rs",
-            "a grouped delegate keeps its steps across a repaint"
+            tool.steps[0].detail, "src/lib.rs",
+            "a standalone delegate keeps its steps across a repaint"
         );
     }
 

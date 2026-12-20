@@ -6082,9 +6082,9 @@ mod tests {
         store.tool_update("call-shell", "in_progress", "", true);
         // A delegate that has not called a tool yet → a lane, because the tool NAME
         // says it is a spawn (the title is the model's prose and says nothing).
+        store.tool_name("call-delegate", "delegate");
         store.tool_call("Delegating", "draft the report", "call-delegate",
                         crate::ToolCallKind::Plain);
-        store.tool_name("call-delegate", "delegate");
         store.tool_update("call-delegate", "in_progress", "", true);
         // A delegate with a child step → a SUB-AGENT lane, children kept in order.
         store.tool_call("Delegating again", "check the mail", "call-agent",
@@ -6227,28 +6227,28 @@ mod tests {
         let (core, _) = core();
         let store = core.inner.hub.display("roam:Phaethon:s4");
 
-        // Two consecutive calls collapse into ONE phase, and a group child has no
-        // summary of its own (the group's describes the whole run): its call names it.
-        store.tool_call("delegate", "audit the sleep race", "call-g1", crate::ToolCallKind::Plain);
+        // Consecutive delegates are separate rows (gh#60), and each lane names its
+        // own call rather than the bare tool name.
         store.tool_name("call-g1", "delegate");
+        store.tool_call("delegate", "audit the sleep race", "call-g1", crate::ToolCallKind::Plain);
         store.tool_update("call-g1", "in_progress", "", true);
-        store.tool_call("delegate", "check the mail", "call-g2", crate::ToolCallKind::Plain);
         store.tool_name("call-g2", "delegate");
+        store.tool_call("delegate", "check the mail", "call-g2", crate::ToolCallKind::Plain);
         store.tool_update("call-g2", "in_progress", "", true);
 
         // A call on its own, with no summary yet (the window before the rewrite, or a
         // replayed history): its own name and detail still have to read as an action.
         store.echo_prompt("and the other thing", 0, vec![], vec![]);
-        store.tool_call("delegate", "audit the sleep race", "call-plain", crate::ToolCallKind::Plain);
         store.tool_name("call-plain", "delegate");
+        store.tool_call("delegate", "audit the sleep race", "call-plain", crate::ToolCallKind::Plain);
         store.tool_update("call-plain", "in_progress", "", true);
 
         // The run's phase label, as the summary rewrite fills it — and its detail is a
         // JSON arguments blob, exactly the shape the panel used to print.
         store.echo_prompt("and one more", 0, vec![], vec![]);
+        store.tool_name("call-summed", "delegate");
         store.tool_call("delegate", "{\"instructions\":\"check the charger\"}", "call-summed",
                         crate::ToolCallKind::Plain);
-        store.tool_name("call-summed", "delegate");
         store.set_run_summary("call-summed", "Checking the charging issue");
         store.tool_update("call-summed", "in_progress", "", true);
 
@@ -6290,14 +6290,14 @@ mod tests {
         let store = core_a.inner.hub.display("roam:Phaethon:s2");
 
         // A delegate from an EARLIER turn, genuinely finished.
-        store.tool_call("Delegating earlier", "old brief", "call-old", crate::ToolCallKind::Plain);
         store.tool_name("call-old", "delegate");
+        store.tool_call("Delegating earlier", "old brief", "call-old", crate::ToolCallKind::Plain);
         store.tool_update("call-old", "completed", "Delegated to subagent 20261113_1", true);
         // A new prompt, then the delegates THIS turn fired.
         store.echo_prompt("fire three agents", 0, vec![], vec![]);
         for (id, sub) in [("call-a", "20261113_20"), ("call-b", "20261113_21")] {
-            store.tool_call("Delegating", "audit the backlog", id, crate::ToolCallKind::Plain);
             store.tool_name(id, "delegate");
+            store.tool_call("Delegating", "audit the backlog", id, crate::ToolCallKind::Plain);
             store.tool_update(id, "completed", &format!("Delegated to subagent {sub}"), true);
         }
         // Not background work: the cancel has nothing to say about it.
@@ -6327,8 +6327,8 @@ mod tests {
         let (clean_core, _) = core();
         let clean_store = clean_core.inner.hub.display("roam:Phaethon:s3");
         clean_store.echo_prompt("go", 0, vec![], vec![]);
-        clean_store.tool_call("Delegating", "brief", "call-clean", crate::ToolCallKind::Plain);
         clean_store.tool_name("call-clean", "delegate");
+        clean_store.tool_call("Delegating", "brief", "call-clean", crate::ToolCallKind::Plain);
         clean_store.tool_update("call-clean", "completed", "Delegated to subagent y", true);
         clean_store.run_ended("end_turn");
         let clean = clean_core.activity();

@@ -954,18 +954,20 @@ void Manager::refreshSessions()
 {
     if (!m_bridge || !m_bridge->isAvailable())
         return;
-    // The CORE's merged snapshot is the sidebar's list (audit §3): one call, one
-    // set of SessionSummary rows for the main wire and every roam peer. The old
-    // path listed main + each peer separately and re-derived owners by prefix,
-    // which is why a list fetched while a peer chat was open grouped the local
-    // chats under that peer until the next refresh. `coreOnRoamSessions` still
-    // fills the separate ROAM ENDPOINT model — that one is connection management,
-    // not the conversation list.
     const CoreBridge::AimsApi &api = m_bridge->api();
-    if (api.grouse_all_sessions)
-        api.grouse_all_sessions(m_bridge->handle());
-    else
-        api.grouse_list_sessions(m_bridge->handle());
+    // `grouse_list_sessions` is the WIRE refresh (its reply lands in `coreOnSessions`);
+    // `grouse_all_sessions` is a synchronous snapshot getter that sends nothing and fires
+    // no callback, so it cannot replace the fetch — calling it alone left a fresh install
+    // with an empty chat list (gh#95). Publish the core's merged snapshot immediately
+    // (main + every roam peer, the same pair Android's `refreshSidebar` calls) so the
+    // sidebar is not blank while the wire reply is in flight.
+    api.grouse_list_sessions(m_bridge->handle());
+    if (api.grouse_all_sessions) {
+        const QString all = m_bridge->takeString(
+            api.grouse_all_sessions(m_bridge->handle()));
+        if (!all.isEmpty() && all != QLatin1String("[]"))
+            applySessionsJson(all);
+    }
 }
 
 void Manager::refreshProjects()
@@ -1476,6 +1478,26 @@ QString projectKey(const QString &raw)
 
 void Manager::coreOnSessions(const QString &json)
 {
+    // A main-wire `session/list` reply carries only main-wire rows; the core's merged
+    // snapshot (main + every peer) is `all_sessions`. Prefer it when available so a
+    // main refresh cannot wipe a peer's grouped rows — the same rule Android's
+    // `onCoreSessions` follows. The event's own JSON is the older-core fallback.
+    if (m_bridge && m_bridge->isAvailable() && m_bridge->api().grouse_all_sessions) {
+        const QString all = m_bridge->takeString(
+            m_bridge->api().grouse_all_sessions(m_bridge->handle()));
+        // An empty snapshot is not a reason to throw away the reply's rows (a fresh
+        // core, or a test calling this entry point with a fixture); a non-empty one is
+        // the unified main+peer list and must win over a main-only reply.
+        if (!all.isEmpty() && all != QLatin1String("[]")) {
+            applySessionsJson(all);
+            return;
+        }
+    }
+    applySessionsJson(json);
+}
+
+void Manager::applySessionsJson(const QString &json)
+{
     GROUSE_PHASE("phase sessions");
     QVariantList sessions;
     const QJsonArray arr = parseArr(json);
@@ -1793,6 +1815,14 @@ void Manager::coreOnRoamSessions(const QString &label, const QString &json)
         });
     // Newest first (comment above the sort).
     m_roamModel->setPeerSessions(label, sessions);
+    // A peer's list is a hint: the core's merged snapshot is authoritative for the
+    // conversation sidebar too (Android's `onRoamSessions` publishes the same view).
+    if (m_bridge && m_bridge->isAvailable() && m_bridge->api().grouse_all_sessions) {
+        const QString all = m_bridge->takeString(
+            m_bridge->api().grouse_all_sessions(m_bridge->handle()));
+        if (!all.isEmpty() && all != QLatin1String("[]"))
+            applySessionsJson(all);
+    }
     // The open chat's own title can arrive late (the peer titles a session after
     // its first turn) or change on a rename — follow it while it is on screen.
     const QString current = m_roamTitles.value(m_currentSessionId);

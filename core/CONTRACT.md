@@ -433,7 +433,9 @@ Rules:
   its label, derived from the first thinking it saw; both are empty when a run has
   nothing to draw on and the client then falls back to the call titles. Thinking
   that leads nowhere stays a `Thought` item of its own, and the turn's end seals
-  it so a later turn's call can never claim it.
+  it so a later turn's call can never claim it. **A delegate call is never part of a
+  run** (gh#60): it is its own top-level `Tool` row and a phase boundary on both sides,
+  so its live child `SubagentStep`s are not buried inside a collapsed chip.
 - **The label is rewritten by the model at the end of a turn.** `summary` as the
   store sets it is provisional; after the turn the core asks the model for one
   short line per run and replaces the label with an `Upsert`. The request runs on

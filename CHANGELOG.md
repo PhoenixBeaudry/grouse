@@ -6,6 +6,20 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — a fresh desktop lists its chats, and a delegate keeps its own row
+
+- **Linux desktop:** a fresh install's chat list was empty until some other session
+  event happened: `Manager::refreshSessions()` called the synchronous
+  `grouse_all_sessions` snapshot getter (and discarded the returned string) instead of
+  `grouse_list_sessions`, so it never asked the server for `session/list`. It now
+  triggers the wire refresh and consumes/frees the core's merged snapshot immediately;
+  the session callbacks also prefer that snapshot, so a main-wire refresh cannot wipe
+  peer grouped rows. (gh#95)
+- **Transcript core:** a `delegate` call no longer joins a tool-run group or becomes
+  the anchor the next call is grouped with — it is its own top-level `Tool` row and a
+  phase boundary on both sides, so its child `SubagentStep`s stay visible; the live,
+  replay and cache-rebuild shapes agree. (gh#60)
+
 ### Fixed — provider and model catalogs refresh reliably
 
 - **Android and Linux desktop:** opening a provider/model picker now asks goose to refresh
