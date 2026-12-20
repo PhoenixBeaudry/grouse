@@ -230,10 +230,13 @@ keep them when extending the core.
   is a LONGER trailing window (doubling, floored at the rows held plus a page), its
   rows are ingested into a scratch store (`SessionHub::dispatch_store`) and spliced
   in FRONT of the real one, stamped below every position the client holds, so the
-  transcript on screen is untouched until the client asks for them. A background
-  fill walks the rest in while the chat is displayed and idle. The cache records
-  whether it reaches the origin, so a partial cache still paints instantly and
-  still pages. Full contract: `docs/TRANSCRIPT_MODEL.md` §Windows.
+  transcript on screen is untouched until the client asks for them. A bounded
+  background fill prefetches a small backlog while the chat is displayed and
+  idle (`FILL_MAX_BACKLOG` / `FILL_MAX_TAIL`); a deeper history stays on demand
+  so a huge thread's fill cannot re-stream its whole conversation over the live
+  wire and stall the next chat's `session/load`. The cache records whether it
+  reaches the origin, so a partial cache still paints instantly and still pages.
+  Full contract: `docs/TRANSCRIPT_MODEL.md` §Windows.
 - **A failed open never substitutes a session** (grouse#19). `session/load` a
   server rejects (stale/archived) reports `on_session_open_failed` and leaves the
   connection with no session bound; a fresh empty session silently becoming the

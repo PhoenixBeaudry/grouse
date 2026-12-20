@@ -6,13 +6,24 @@
 
 use super::*;
 
+/// The trailing window the next page for `entry` would ask the wire for:
+/// geometric doubling, floored at the rows already held plus a page so a page
+/// always makes progress. Shared by `page` and the background fill's size guard
+/// so the guard is about the window that would actually be requested.
+fn page_tail(entry: &Backfill, held: usize, want: usize) -> usize {
+    (entry.tail * 2)
+        .max(held + want.max(PAGE_MESSAGES))
+        .max(PAGE_MESSAGES)
+}
+
 impl Core {
     // -- reverse loading: paging the wire -------------------------------------
 
     /// The server reported `skipped` leading messages behind the load it just
     /// answered, having asked for `tail` trailing ones
     /// (docs/TRANSCRIPT_MODEL.md, "Windows"). Records the backlog, keeps
-    /// `has_older` honest at the store's origin, and starts the background fill.
+    /// `has_older` honest at the store's origin, and starts the background fill
+    /// (which bounds itself; a backlog too deep for it stays on demand).
     pub(crate) fn note_backlog(&self, key: &str, skipped: usize, tail: usize) {
         let store = self.store_for(key);
         let more_changed = store.set_server_more(skipped > 0);
@@ -37,9 +48,16 @@ impl Core {
         }
     }
 
-    /// Walk the rest of the conversation in while the user reads the recent
-    /// part: one page per [`FILL_DELAY_MS`], only while this chat is the one on
-    /// screen and nothing else is using the session.
+    /// Walk a small backlog in while the user reads the recent part: one page
+    /// per [`FILL_DELAY_MS`], only while this chat is the one on screen and
+    /// nothing else is using the session.
+    ///
+    /// Bounded on purpose: it stops once the next page would ask for more than
+    /// [`FILL_MAX_TAIL`] (or the backlog is past [`FILL_MAX_BACKLOG`]). Because
+    /// the server has no backwards cursor, continuing into a huge thread would
+    /// re-stream its whole history over the live wire — the next chat opened
+    /// then waits behind that replay for its own `session/load`. Deeper history
+    /// is fetched on demand by `load_older` when the reader scrolls back.
     ///
     /// Slow and cancellable on purpose. It is a background reader, not a sync:
     /// `entry.fill` is bumped by every new load, and leaving the chat ends it.
@@ -48,12 +66,15 @@ impl Core {
         crate::roam::runtime().spawn(async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(FILL_DELAY_MS)).await;
+                let held = core.store_for(&key).len();
                 let live = {
                     let state = core.inner.state.lock();
-                    state
-                        .backfill
-                        .get(&key)
-                        .is_some_and(|b| b.fill == gen && b.skipped > 0)
+                    state.backfill.get(&key).is_some_and(|b| {
+                        b.fill == gen
+                            && b.skipped > 0
+                            && b.skipped <= FILL_MAX_BACKLOG
+                            && page_tail(b, held, PAGE_MESSAGES) <= FILL_MAX_TAIL
+                    })
                 };
                 if !live {
                     return;
@@ -129,9 +150,7 @@ impl Core {
             //  - the floor covers a SUPPRESSED load, whose tail was 1 (nothing to
             //    replay), so the first page is a real page rather than a doubling
             //    crawl from one message.
-            let asked = (entry.tail * 2)
-                .max(held + want.max(PAGE_MESSAGES))
-                .max(PAGE_MESSAGES);
+            let asked = page_tail(entry, held, want);
             entry.tail = asked;
             (token, asked, entry.skipped)
         };
