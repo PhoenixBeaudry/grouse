@@ -1115,6 +1115,7 @@ Controls.ApplicationWindow {
         heading: qsTr("Model for the new chat")
         providerChoices: root.landingProviderChoices()
         modelChoices: root.landingModelChoices()
+        liveModels: Mgr.supportedModels
         effortChoices: {
             const e = root.landingFindOption("thinking_effort")
             return e ? e.choices : []
