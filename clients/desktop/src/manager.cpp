@@ -2250,6 +2250,7 @@ void Manager::coreOnTasks(const QString &json)
     m_myDayDone = lists.done;
     m_myDayHanded = lists.handed;
     m_tasksError = lists.error;
+    m_tasksLoaded = !lists.cached && lists.error.isEmpty();
     // The thread map, replaced wholesale: mirrored from the core, never written here.
     m_threadSessions.clear();
     for (auto it = lists.threads.cbegin(); it != lists.threads.cend(); ++it) {

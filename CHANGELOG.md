@@ -6,6 +6,14 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — a finished card in chat rests collapsed
+
+- **Android and Linux desktop:** a chat card's heading collapses and expands it, and a card
+  whose issues have all left the board (Done, Not real, expired) starts collapsed instead
+  of staying open with a struck-through line. Tapping the heading still shows the card's
+  body and the old issue. It only collapses once a complete, live board is known, so an
+  empty or failed refresh never hides an open issue.
+
 ### Fixed — desktop shows the dev advisor's notes inline
 
 - **Linux desktop:** the dev advisor's notes now render in the chat stream the way

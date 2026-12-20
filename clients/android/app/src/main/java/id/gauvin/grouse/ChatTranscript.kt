@@ -447,7 +447,7 @@ internal fun ColumnScope.ChatTranscript(
                                         val held = heldStream
                                             ?.takeIf { it.first == item.m.id }?.second
                                         val card = parseCard(item.m.card)
-                                        if (card != null) CardRow(cm, card, item.m.text)
+                                        if (card != null) CardRow(cm, card, item.m.text, rowKey = item.m.id.toString())
                                         else MessageBubble(
                                             item.m,
                                             // Only the bubble the core is writing into renders

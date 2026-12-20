@@ -3,16 +3,27 @@ package id.gauvin.grouse
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -51,6 +62,12 @@ internal fun parseCard(json: String): ChatCard? {
     return ChatCard(text(root, "type"), text(root, "title"), text(root, "body"), items)
 }
 
+/** Every issue a card names has left the board: the card is history now and rests
+ *  collapsed. Needs the live board's `loaded` flag so an empty list before the first
+ *  refresh (or after a failed one) is not read as "all closed". */
+internal fun cardAllItemsClosed(card: ChatCard, openIds: Set<String>, boardLoaded: Boolean): Boolean =
+    boardLoaded && card.items.isNotEmpty() && card.items.none { it.id in openIds }
+
 /**
  * A card row in the chat.
  *
@@ -59,55 +76,97 @@ internal fun parseCard(json: String): ChatCard? {
  * already used shows its current state, and a card a model wrote by hand can not carry an
  * action of its own. A `call` card shows its issue with the row's full actions; a briefing
  * or an update lists its issues, each opening its chat.
+ *
+ * The heading collapses the card. A card whose named issues have all left the board starts
+ * collapsed; a tap pins it open or shut for this row until the board says otherwise.
  */
 @Composable
-internal fun CardRow(cm: ConnectionManager, card: ChatCard, text: String, toChat: () -> Unit = {}) {
+internal fun CardRow(
+    cm: ConnectionManager,
+    card: ChatCard,
+    text: String,
+    toChat: () -> Unit = {},
+    rowKey: String = "",
+) {
     val board = cm.openTasks.value.associateBy { it.id }
+    val closed = cardAllItemsClosed(card, board.keys, cm.tasksLoaded.value)
+    // 0 = follow the board, 1 = expanded, -1 = collapsed. A tap pins this row so a later
+    // board refresh cannot undo the reader's choice.
+    var pinned by rememberSaveable(rowKey) { mutableStateOf(0) }
+    val heading = card.title.ifBlank { text.lineSequence().firstOrNull().orEmpty() }
+    val body = card.body.ifBlank { text.takeIf { card.title.isNotBlank() }.orEmpty() }
+    val collapsible = heading.isNotBlank() && (body.isNotBlank() || card.items.isNotEmpty())
+    val expanded = when {
+        !collapsible -> true
+        pinned != 0 -> pinned > 0
+        else -> !closed
+    }
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(12.dp)) {
-            val heading = card.title.ifBlank { text.lineSequence().firstOrNull().orEmpty() }
             if (heading.isNotBlank()) {
-                Text(heading, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = collapsible) { pinned = if (expanded) -1 else 1 },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        heading,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (collapsible) {
+                        Icon(
+                            if (expanded) Icons.Filled.KeyboardArrowDown
+                            else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = if (expanded) "Collapse card" else "Expand card",
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
-            val body = card.body.ifBlank { text.takeIf { card.title.isNotBlank() }.orEmpty() }
-            if (body.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(body, style = MaterialTheme.typography.bodyMedium)
-            }
-            card.items.forEach { ref ->
-                Spacer(Modifier.height(8.dp))
-                val t = board[ref.id]
-                when {
-                    t == null -> Text(
-                        // Left the board since the card was posted: the card's own words,
-                        // struck through, and nothing to press.
-                        ref.title.ifBlank { ref.id },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline,
-                        textDecoration = TextDecoration.LineThrough,
-                    )
-                    card.type == "call" -> TaskRow(
-                        t,
-                        onDone = { cm.closeTask(t.id, "done", "") },
-                        onDrop = { cm.closeTask(t.id, "dropped", "") },
-                        onSnooze = { cm.snoozeTask(t.id, nextMorning().toString(), "snoozed from a card") },
-                        onAnswer = { option -> cm.answerDecision(t.id, option) },
-                        onPrepared = { p, verdict ->
-                                    if (verdict == "send") cm.sendPrepared(t.id, p)
-                                    else cm.decidePrepared(t.id, p.hash, verdict)
-                                },
-                        onOpen = { cm.discussItem(t); toChat() },
-                    )
-                    else -> Text(
-                        t.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth().clickable { cm.discussItem(t); toChat() },
-                    )
+            if (expanded) {
+                if (body.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(body, style = MaterialTheme.typography.bodyMedium)
+                }
+                card.items.forEach { ref ->
+                    Spacer(Modifier.height(8.dp))
+                    val t = board[ref.id]
+                    when {
+                        t == null -> Text(
+                            // Left the board since the card was posted: the card's own words,
+                            // struck through, and nothing to press.
+                            ref.title.ifBlank { ref.id },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            textDecoration = TextDecoration.LineThrough,
+                        )
+                        card.type == "call" -> TaskRow(
+                            t,
+                            onDone = { cm.closeTask(t.id, "done", "") },
+                            onDrop = { cm.closeTask(t.id, "dropped", "") },
+                            onSnooze = { cm.snoozeTask(t.id, nextMorning().toString(), "snoozed from a card") },
+                            onAnswer = { option -> cm.answerDecision(t.id, option) },
+                            onPrepared = { p, verdict ->
+                                        if (verdict == "send") cm.sendPrepared(t.id, p)
+                                        else cm.decidePrepared(t.id, p.hash, verdict)
+                                    },
+                            onOpen = { cm.discussItem(t); toChat() },
+                        )
+                        else -> Text(
+                            t.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth().clickable { cm.discussItem(t); toChat() },
+                        )
+                    }
                 }
             }
         }
