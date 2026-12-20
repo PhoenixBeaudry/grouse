@@ -486,11 +486,12 @@ pub(crate) fn dispatch(
                     content = true;
                 } else {
                     let (kind, detail) = tool_call_kind(&tool);
-                    store.tool_call(&tool.title, &detail, &id, kind);
-                    // Keep the tool NAME: the title is the model's prose, and the activity
-                    // panel needs to know a call is a delegate (background work) rather
-                    // than a step of this turn.
+                    // Keep the tool NAME BEFORE the row: the title is the model's prose,
+                    // and both the activity panel and the transcript's grouping rule need
+                    // to know a call is a delegate (background work) rather than a step of
+                    // this turn (gh#60).
                     store.tool_name(&id, &tool_call_name(&tool));
+                    store.tool_call(&tool.title, &detail, &id, kind);
                     // The end-of-turn summarizer labels the turn's plain runs.
                     if let Some(run_id) = store.run_id_for(&id).filter(|_| !paging) {
                         // The call anchors its own run ⇒ it OPENED a step, so the one

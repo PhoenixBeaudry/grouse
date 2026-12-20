@@ -822,6 +822,8 @@ public:
     // the ONLY route from the wire into the Manager/models.
     void coreOnStatus(const QString &json);
     void coreOnSessions(const QString &json);
+    /** Decode and publish one session-list JSON array (the merged core view when available). */
+    void applySessionsJson(const QString &json);
     void coreOnItem(const QString &json);
     void coreOnUsage(qint64 used, qint64 size, double cost, const QString &currency);
     void coreOnRunEnded(const QString &sessionId, const QString &stopReason);

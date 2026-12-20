@@ -162,8 +162,8 @@ roam.rs        the peer registry: RoamPeer { label, transport, session list },
      (new bubble, tool call, or `run_ended`). A provisional drop emits Reset
      before the replay's Upserts; a merge replay truncates at its first
      overlapping id (`anchor_merge`) and repaints once at `end_merge`.
-   - owns the toolgroup collapse (consecutive tool calls) and the live-output
-     append/replace rule.
+   - owns the toolgroup collapse (consecutive ordinary tool calls; a delegate is
+     its own phase, gh#60) and the live-output append/replace rule.
 4. **CacheStore** (cache.rs):
    - `CacheStore::new(cache_dir: PathBuf)`
    - `load_transcript(session_id) -> Option<(Vec<Item>, String /*updatedAt*/, bool /*complete*/)>`

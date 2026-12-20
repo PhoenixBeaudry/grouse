@@ -146,8 +146,8 @@ exactly what was sent.
 
 A `Tool` row may also carry `steps`: the child tool calls a SUBAGENT made under
 a delegate (goose forwards them as `_meta.toolNotification`; subagent sessions
-are not ACP-visible). A `ToolCall` inside a group carries its own `steps` for the
-same reason — a delegate often joins a run.
+are not ACP-visible). A delegate is always its own top-level `Tool` row, never a
+`ToolCall` inside a group (gh#60); a grouped `ToolCall`'s `steps` are empty.
 
 **`seq` is the transcript position.** Clients MUST insert by it, never by
 arrival: a prompt echo can land after the reply it prompted, and a page of older
@@ -192,7 +192,9 @@ repeated). Splitting on thinking therefore made one chip per call — a wall of 
 that read like a log rather than a sequence of intentions, which is what the
 model-written label exists for. The narration is the model's own semantic boundary,
 so it is the one used. A phase that grows past `MAX_PHASE_CALLS` (15) is split, so a
-long silent loop still reads as a few chunks instead of one opaque chip.
+long silent loop still reads as a few chunks instead of one opaque chip. A delegate
+call (`is_background_work`) is its own phase too: it never joins a run and closes
+the run before it, so its child-call stream stays visible at top level (gh#60).
 
 **The rewrite, while the turn runs.** The label above is *provisional*. The core
 asks the model — on a **hidden session** (`_meta.hidden`, so goose's unlistable
