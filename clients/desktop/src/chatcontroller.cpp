@@ -658,8 +658,10 @@ void ChatController::openSession(const QString &sessionId)
     m_manager.m_peekFailed.clear();
     loadToolCache(sessionId);
     publishToolGroups();
-    // No clear(): the paint lands as an in-place row update (updateAll), so the
-    // delegates survive the switch instead of being destroyed and rebuilt.
+    // No clear(): the incoming paint replaces the model at flushPaint. A paint
+    // for a different chat resets it (applyRows' tail removal leaves ListView's
+    // item layout shifted while scrolled); the row shells are cheap and the
+    // bubble Loaders are viewport-gated, so the reset is the safe landing.
     m_manager.m_currentIndex = -1;
     emit m_manager.currentSessionChanged();
     emit m_manager.pinnedAppsChanged();
@@ -672,6 +674,7 @@ void ChatController::openSession(const QString &sessionId)
         // under the new title.
         m_messageModel->clear();
         m_manager.m_currentIndex = -1;
+        emit m_manager.transcriptPainted();
         return;
     }
     m_openClock.start();
@@ -1541,6 +1544,7 @@ void ChatController::onSessionOpenFailed(const QString &sessionId, const QString
     if (sessionId.isEmpty() || sessionId == m_currentSessionId) {
         m_messageModel->clear();
         m_manager.m_currentIndex = -1;
+        emit m_manager.transcriptPainted();
     }
     setStatus(QStringLiteral("couldn't open that chat — %1").arg(message));
     // A failed open cannot finish a replay either; drop the bar with the status.

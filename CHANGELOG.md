@@ -22,6 +22,23 @@ All notable changes to Grouse are recorded here. The format is based on
 - **C ABI 30:** adds `grouse_unstable_providers_refresh` and
   `grouse_unstable_providers_refresh_for`; the Android/AAR core library is rebuilt.
 
+### Changed — a finished card in chat rests collapsed
+
+- **Android and Linux desktop:** a chat card's heading collapses and expands it, and a card
+  whose issues have all left the board (Done, Not real, expired) starts collapsed instead
+  of staying open with a struck-through line. Tapping the heading still shows the card's
+  body and the old issue. It only collapses once a complete, live board is known, so an
+  empty or failed refresh never hides an open issue.
+
+### Fixed — desktop shows the dev advisor's notes inline
+
+- **Linux desktop:** the dev advisor's notes now render in the chat stream the way
+  they do on Android — a severity gutter, the advisor icon, "Advisor" and its
+  severity. Two regressions had hidden them: the row was nested inside the error
+  banner (which is invisible except on errors), so an advisor row left a blank gap,
+  and the C++ projection dropped the severity (`Item::detail`), so the badge could
+  never label or colour itself. The projection is pinned by `tst_manager`.
+
 ### Added — macOS: the Assistant, and images in chat
 
 - **Assistant:** the sidebar has **Assistant** (its chat) and **My Day** (with how many

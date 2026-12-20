@@ -301,24 +301,35 @@ void TranscriptProjection::flushPaint()
         return;
     m_painting = false;
     m_paintTimer->stop();
+    const bool sessionChanged = m_paintSessionId != m_paintedSessionId;
     // A paint that matches what the model already holds is not a paint. Skipping it keeps
     // the delegates, the content height and the scroll position exactly where they are.
-    if (!m_paintRows.isEmpty() && samePaintedRows(m_messageModel->rows(), m_paintRows)) {
+    if (!sessionChanged && !m_paintRows.isEmpty()
+        && samePaintedRows(m_messageModel->rows(), m_paintRows)) {
         timingLog(QStringLiteral("paint skipped: %1 rows, the window already matches")
                       .arg(m_paintRows.size()));
         m_paintRows.clear();
         m_currentIndex = -1;
+        emit m_manager.transcriptPainted();
         return;
     }
     {
         GROUSE_PHASE("phase replaceAll");
-        // NO reset for any paint size: the delegates that survive stay alive and
-        // rebind, and only the rows that appeared or went away are inserted or
-        // removed (a reset cost 440-670ms destroying/rebuilding a 60-row window).
-        m_messageModel->applyRows(m_paintRows);
+        // A different chat, or a paint that drops rows: reset. applyRows' tail
+        // removal leaves ListView's item positions shifted when the view is
+        // scrolled (measured: every remaining shell offset, contentHeight no
+        // longer reaching the last row). The shells are cheap and the bubble
+        // Loaders are viewport-gated, so the reset costs little; a same-chat
+        // grow/rebind still rebinds delegates in place.
+        if (sessionChanged || m_paintRows.size() < m_messageModel->count())
+            m_messageModel->replaceAll(m_paintRows);
+        else
+            m_messageModel->applyRows(m_paintRows);
+        m_paintedSessionId = m_paintSessionId;
     }
     m_paintRows.clear();
     m_currentIndex = -1;
+    emit m_manager.transcriptPainted();
     requestMessagesUpdate();
 }
 
@@ -463,6 +474,10 @@ QVariantMap TranscriptProjection::rowFromItem(const QJsonObject &item)
                     {"html", QString()}, {"seq", seq}};
     if (role == QLatin1String("thought"))
         row["thought"] = true;
+    // The advisor's note carries its severity in `detail`; the delegate badges the
+    // row from `advisorSeverity`, so surface it here (and nowhere else).
+    if (role == QLatin1String("advisor"))
+        row["advisorSeverity"] = detail;
     // A card a server posted into the chat (docs/CARDS.md): the core has already
     // validated and bounded it and removed its block from `text`. The row stays an
     // agent row; the delegate draws the card instead of the bubble when this is set.
@@ -543,6 +558,12 @@ void TranscriptProjection::applyItem(const QString &json)
         // store.
         m_painting = true;
         m_paintRows.clear();
+        // The op names the session it belongs to; m_currentSessionId is the
+        // manager's notion right now and can already be the next chat while an
+        // op for the previous one is still in flight.
+        const QString resetSession = root.value(QStringLiteral("Reset")).toObject()
+                                         .value(QStringLiteral("session_id")).toString();
+        m_paintSessionId = resetSession.isEmpty() ? m_currentSessionId : resetSession;
         m_paintTimer->start();
         m_olderPending.clear();
         m_loadingOlder = false;

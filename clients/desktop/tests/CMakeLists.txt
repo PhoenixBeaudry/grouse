@@ -82,3 +82,14 @@ target_compile_definitions(tst_qml PRIVATE
     GROUSE_THEME_URL="file://${CMAKE_CURRENT_SOURCE_DIR}/../ui/GrouseTheme.qml")
 add_test(NAME tst_qml COMMAND tst_qml)
 set_tests_properties(tst_qml PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# ChatPage's scroll policy over the real ChatPage.qml: a stub Mgr plus the real
+# MessageListModel, driven through the same session-switch / paint / prepend
+# sequence the controller and core produce. The page is loaded from the source
+# tree (implicit sibling imports need the real directory), so the UI dir is
+# baked in at configure time — a machine path never lands in a committed file.
+qt_add_executable(tst_chatpage tst_chatpage.cpp)
+target_link_libraries(tst_chatpage PRIVATE grouse_core Qt6::Test Qt6::Quick Qt6::Qml)
+target_compile_definitions(tst_chatpage PRIVATE GROUSE_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../ui")
+add_test(NAME tst_chatpage COMMAND tst_chatpage)
+set_tests_properties(tst_chatpage PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

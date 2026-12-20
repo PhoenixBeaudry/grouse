@@ -40,7 +40,9 @@ private slots:
     void turnOwnerMatches_ownerRule();
     void sessionExtensionsParseWrappedServerShape();
     void itemStreamDrivesTheModel();
+    void aPaintThatDropsRowsResetsTheModel();
     void anAgentCardRowCarriesTheCard();
+    void anAdvisorRowCarriesItsSeverity();
     void discussingAnItemLeavesTheComposerEmpty();
     void anIssueLabelMatchesTheCoreSpelling();
     void openFailureIsVisibleInStatus();
@@ -102,6 +104,38 @@ void TstManager::anAgentCardRowCarriesTheCard()
     QVERIFY(!m->row(1).contains("card"));
 }
 
+/*
+ * The dev advisor's note is an ordinary row whose `detail` is its severity; the
+ * delegate badges the row from `advisorSeverity`, so the mapping must carry it
+ * and must not leak the key onto a normal agent row.
+ */
+void TstManager::anAdvisorRowCarriesItsSeverity()
+{
+    Manager mgr;
+    auto *m = qobject_cast<MessageListModel *>(mgr.messageModel());
+    QVERIFY(m != nullptr);
+
+    mgr.coreOnItem(QStringLiteral(R"({"Reset":{"session_id":"s1"}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"a1","kind":"Advisor","text":"The token check is bypassed on reconnect.","detail":"blocker","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"a2","kind":"Advisor","text":"Consider naming this helper more clearly.","detail":"nit","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"m1","kind":"Agent","text":"Done.","detail":"","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(R"({"Window":{"oldest_id":"a1","has_older":false}})"));
+
+    QCOMPARE(m->count(), 3);
+    QCOMPARE(m->row(0).value("role").toString(), QStringLiteral("advisor"));
+    QCOMPARE(m->row(0).value("text").toString(),
+             QStringLiteral("The token check is bypassed on reconnect."));
+    QCOMPARE(m->row(0).value("advisorSeverity").toString(), QStringLiteral("blocker"));
+    QCOMPARE(m->row(1).value("role").toString(), QStringLiteral("advisor"));
+    QCOMPARE(m->row(1).value("advisorSeverity").toString(), QStringLiteral("nit"));
+    QCOMPARE(m->row(2).value("role").toString(), QStringLiteral("agent"));
+    QVERIFY(m->row(2).value("advisorSeverity").toString().isEmpty());
+    QVERIFY(!m->row(2).contains("advisorSeverity"));
+}
+
 // An item opens its own ISSUE chat, which already knows what it is about, so nothing is
 // typed into the composer for him: the old "About item ..." prefix is gone.
 void TstManager::discussingAnItemLeavesTheComposerEmpty()
@@ -111,6 +145,45 @@ void TstManager::discussingAnItemLeavesTheComposerEmpty()
     mgr.discussItem(QStringLiteral("itm_c"), QStringLiteral("Renew the passport"), QString());
     QVERIFY(!drafts.isEmpty());
     QCOMPARE(drafts.last().first().toString(), QString());
+}
+
+/**
+ * A paint that drops rows must reset the model, not remove the tail: applyRows'
+ * tail removal leaves ListView's item positions shifted when the view is
+ * scrolled (every remaining shell offset, contentHeight no longer reaching the
+ * last row). A same-size or growing paint keeps the incremental path.
+ */
+void TstManager::aPaintThatDropsRowsResetsTheModel()
+{
+    Manager mgr;
+    auto *m = qobject_cast<MessageListModel *>(mgr.messageModel());
+    QVERIFY(m != nullptr);
+    QSignalSpy resets(m, &QAbstractItemModel::modelReset);
+
+    auto paint = [&mgr](const QStringList &texts) {
+        mgr.coreOnItem(QStringLiteral(R"({"Reset":{"session_id":"s1"}})"));
+        for (int i = 0; i < texts.size(); ++i)
+            mgr.coreOnItem(QStringLiteral(
+                R"({"Upsert":{"item":{"id":"m%1","kind":"Agent","text":"%2","detail":"","output":"","status":"","app_key":"","calls":[]}}})")
+                .arg(i).arg(texts.at(i)));
+        mgr.coreOnItem(QStringLiteral(R"({"Window":{"oldest_id":"m0","has_older":false}})"));
+    };
+
+    paint({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+    QCOMPARE(m->count(), 3);
+    const int afterFirst = resets.count();   // first paint for a session: fresh model
+
+    // Fewer rows: reset, not a tail removal.
+    paint({QStringLiteral("a"), QStringLiteral("b")});
+    QCOMPARE(m->count(), 2);
+    QCOMPARE(resets.count(), afterFirst + 1);
+    QCOMPARE(m->row(1).value("text").toString(), QStringLiteral("b"));
+
+    // Same size: rebinds in place.
+    paint({QStringLiteral("a"), QStringLiteral("B")});
+    QCOMPARE(m->count(), 2);
+    QCOMPARE(resets.count(), afterFirst + 1);
+    QCOMPARE(m->row(1).value("text").toString(), QStringLiteral("B"));
 }
 
 // The core's own cases (tasks::issue_tests): the panel above an issue chat finds its item
