@@ -2459,67 +2459,86 @@ Kirigami.Page {
                             board: Mgr.myDayOpen
                         }
 
-                        // ---------------- error banner ----------------
-                        Rectangle {
-                            // The dev advisor's note, drawn like any other row and marked by a
-                            // severity gutter + the word "Advisor" — nothing else special.
+                        // ---------------- dev advisor note ----------------
+                        // The advisor's note, drawn like any other stream row and marked by a
+                        // severity gutter, the icon and the word "Advisor" — no card, no panel
+                        // (docs/ADVISOR.md).
+                        Item {
+                            id: advisorRow
+                            visible: mdel.isAdvisor
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.leftMargin: mdel.gap
+                            anchors.right: parent.right
+                            anchors.rightMargin: mdel.gap + mdel.scrollbarReserve
+                            implicitHeight: advRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                            readonly property color severityColor: mdel.advisorSeverity === "blocker"
+                                                                  ? Kirigami.Theme.negativeTextColor
+                                                                  : mdel.advisorSeverity === "nit"
+                                                                    ? Kirigami.Theme.disabledTextColor
+                                                                    : Kirigami.Theme.highlightColor
+
                             Rectangle {
-                                id: advisorRow
-                                visible: mdel.isAdvisor
-                                anchors.top: parent.top
+                                id: advGutter
                                 anchors.left: parent.left
-                                anchors.leftMargin: mdel.gap
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.topMargin: Kirigami.Units.smallSpacing
+                                anchors.bottomMargin: Kirigami.Units.smallSpacing
+                                width: 3
+                                radius: 2
+                                color: advisorRow.severityColor
+                            }
+
+                            RowLayout {
+                                id: advRow
+                                anchors.left: advGutter.right
                                 anchors.right: parent.right
-                                anchors.rightMargin: mdel.gap + mdel.scrollbarReserve
-                                implicitHeight: advRow.implicitHeight + Kirigami.Units.smallSpacing * 2
-                                radius: 6
-                                color: Kirigami.Theme.alternateBackgroundColor
+                                anchors.top: parent.top
+                                anchors.leftMargin: Kirigami.Units.smallSpacing * 2
+                                anchors.topMargin: Kirigami.Units.smallSpacing
+                                spacing: Kirigami.Units.smallSpacing
 
-                                RowLayout {
-                                    id: advRow
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: Kirigami.Units.smallSpacing
-                                    spacing: Kirigami.Units.smallSpacing
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 3
-                                        Layout.fillHeight: true
-                                        radius: 2
-                                        color: mdel.advisorSeverity === "blocker"
-                                               ? Kirigami.Theme.negativeTextColor
-                                               : mdel.advisorSeverity === "nit"
-                                                 ? Kirigami.Theme.disabledTextColor
-                                                 : Kirigami.Theme.highlightColor
-                                    }
-                                    ColumnLayout {
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        spacing: 2
+                                        spacing: Kirigami.Units.smallSpacing
+                                        Kirigami.Icon {
+                                            source: "document-edit-verify"
+                                            implicitWidth: Kirigami.Units.iconSizes.small
+                                            implicitHeight: Kirigami.Units.iconSizes.small
+                                            Layout.alignment: Qt.AlignVCenter
+                                            color: advisorRow.severityColor
+                                        }
                                         Controls.Label {
                                             Layout.fillWidth: true
                                             text: qsTr("Advisor") +
                                                   (mdel.advisorSeverity.length > 0
                                                    ? " · " + mdel.advisorSeverity.toUpperCase() : "")
+                                            elide: Text.ElideRight
                                             font.bold: true
                                             font.pixelSize: Math.max(11, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.85))
-                                            color: mdel.advisorSeverity === "blocker"
-                                                   ? Kirigami.Theme.negativeTextColor
-                                                   : Kirigami.Theme.highlightColor
+                                            color: advisorRow.severityColor
                                             renderType: Text.NativeRendering
+                                            verticalAlignment: Text.AlignVCenter
                                         }
-                                        Controls.Label {
-                                            Layout.fillWidth: true
-                                            text: mdel.messageText
-                                            textFormat: Text.PlainText
-                                            wrapMode: Text.Wrap
-                                            font.pixelSize: Math.max(11, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.9))
-                                            color: Kirigami.Theme.textColor
-                                        }
+                                    }
+                                    Controls.Label {
+                                        Layout.fillWidth: true
+                                        text: mdel.messageText
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        font.pixelSize: Math.max(11, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.9))
+                                        color: Kirigami.Theme.textColor
                                     }
                                 }
                             }
+                        }
 
+                        // ---------------- error banner ----------------
+                        Rectangle {
                             id: errorBanner
                             visible: mdel.isError
                             anchors.top: parent.top
