@@ -53,6 +53,13 @@ private:
     int &m_currentIndex;
     bool &m_painting;
     QList<QVariantMap> &m_paintRows;
+    // The chat the buffered paint belongs to, and the one the model currently
+    // holds. A paint for a DIFFERENT chat replaces the whole model (reset):
+    // applyRows' tail removal leaves ListView's item layout broken when the
+    // view is scrolled, and there is no delegate state worth keeping across
+    // chats anyway. Same-chat paints keep the incremental path.
+    QString m_paintSessionId;
+    QString m_paintedSessionId;
     QTimer *&m_paintTimer;
     QTimer *&m_updateTimer;
     QTimer *&m_tailTimer;

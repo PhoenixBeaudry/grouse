@@ -896,6 +896,11 @@ signals:
     void wireUpChanged();
     void promptingChanged();
     void messagesChanged();
+    /** A transcript paint landed in the model (flushPaint -> applyRows), or the
+     *  model was cleared because an open failed. The chat view waits for this
+     *  before restoring a saved reading position, so it never anchors into the
+     *  previous chat's rows. */
+    void transcriptPainted();
     void sessionsChanged();
     void projectsChanged();
     void recipesChanged();

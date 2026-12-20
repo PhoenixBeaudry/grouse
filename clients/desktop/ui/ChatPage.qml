@@ -561,24 +561,171 @@ Kirigami.Page {
     // The viewport is held across that by a ROW ID (page.topRowId), not by an
     // index: an index only means something against one particular layout.
     property bool loadingOlder: false
-    // Whether the user is pinned to the end of the transcript. Updated only on
-    // real user scrolls (drag/flick), never on the programmatic ListView reset
-    // that follows each messagesChanged — so a reset can't silently unpin us.
-    // "The reader is at the end" — read from the position on every move. It was a
-    // remembered flag, and both scroll reports came from that flag disagreeing with
-    // the list: the wheel does not set Flickable.moving, so the flag stayed true and
-    // the pin fought the reader; guessing intent from the direction then left it
-    // false and the reader could no longer reach the end (2026-12-04). The position
-    // cannot desync from itself.
+    // Whether the view follows the end of the transcript: new rows, a streaming
+    // reply and viewport resizes keep it at the bottom while true; a reader who
+    // scrolls up turns it off, and reaching the bottom again turns it on.
+    //
+    // The state is read from the POSITION (contentY vs contentHeight - height),
+    // never from Flickable.atYEnd: atYEnd is only refreshed when contentY moves,
+    // so a contentHeight change leaves it stale (true while the view is actually
+    // short of the end, or false after it landed). The pin then toggled on and off
+    // every layout pass and fought the wheel (2026-12-19). It was a remembered
+    // flag before that, which the wheel never updated (the wheel does not set
+    // `moving`). The position cannot desync from itself.
     property bool pinnedToEnd: true
 
+    /// The end of the scrollable range. contentHeight is the Column's height —
+    /// the exact sum of the row SHELLS — so this is never an estimate.
+    function maxScrollY() {
+        return Math.max(0, list.contentHeight - list.height)
+    }
+    /// The shell Item for a model row. Every row exists (the Repeater creates
+    /// them all), so there is no realization/estimate step.
+    function rowItem(i) {
+        return rowRepeater.itemAt(i)
+    }
+    /// True when the viewport is resting at (or past) the end. Same arithmetic
+    /// the pin uses; never Flickable.atYEnd (see pinnedToEnd above).
+    function atEndNow() {
+        return list.contentHeight <= list.height + 1
+            || list.contentY >= maxScrollY() - 1
+    }
+    /// Binding form of atEndNow for the jump-to-bottom arrow.
+    readonly property bool atEndOfList: list.contentHeight <= list.height + 1
+        || list.contentY >= Math.max(0, list.contentHeight - list.height) - 1
+
     /// Record where the reader is; growth re-pins only while this says "at the end".
-    /// The item id of the row under the viewport's top edge. A page that lands later
-    /// re-anchors on THIS, never on an index: an index is only meaningful relative to
-    /// a particular layout, and whether the view has relaid out yet when the model
-    /// signals is a Qt-internal detail that differs between the prepend and the
-    /// live-upsert paths (2026-12-04).
+    /// The item id of the row under the viewport's top edge, and how many pixels
+    /// into it the viewport starts. A page that lands later re-anchors on BOTH,
+    /// never on an index: an index only means something against one layout.
     property string topRowId: ""
+    property real topRowOffset: 0
+
+    // ---- row bodies: built on demand, heights remembered -------------------
+    // Shells are cheap; the bubble inside each shell (markdown, tables, code,
+    // images) is built by a Loader only while the row is in or near the
+    // viewport. Heights are remembered per row id: a row that leaves keeps the
+    // height it last measured, so the layout does not move on its own and a
+    // returning row does not re-wrap to a new estimate.
+    property var rowHeights: ({})
+    // A row not measured yet is budgeted a roughly-screen-tall slot: a small
+    // fallback let an 18-row chat's fallback layout put twelve rows in the
+    // viewport + preload window, and every one built its bubble before the
+    // measured layout pulled them back out (1.3s of work for two visible rows).
+    // 600 leaves 3-4 rows there. `rowPreload` is the band kept warm on each side
+    // once a row's real height is known.
+    readonly property real rowFallbackHeight: 600
+    readonly property int rowPreload: 800
+    function rowHeightFor(id) {
+        if (id && id.length > 0
+                && Object.prototype.hasOwnProperty.call(page.rowHeights, id))
+            return page.rowHeights[id]
+        return page.rowFallbackHeight
+    }
+    function rememberRowHeight(id, h) {
+        if (!id || id.length === 0 || !(h > 0))
+            return
+        page.rowHeights[id] = h
+    }
+    /// A row's shell height changed by `d` (its body loaded, streamed, decoded an
+    /// image or collapsed). Keep the viewport on what the reader is looking at:
+    /// at the end it stays at the end; scrolled up, a row ABOVE the viewport
+    /// changing height would otherwise shove the visible rows (the Column moves
+    /// the rows below it while contentY stays put). Rows below move nothing visible.
+    function rowHeightShifted(shell, d) {
+        page.layoutSettling = true
+        layoutSettleTimer.restart()
+        if (page.pendingFirstScroll || page.pendingRestore)
+            return
+        if (page.pinnedToEnd) {
+            page.pinToEnd()
+            return
+        }
+        // A row ABOVE the viewport changed height: shift contentY by the same
+        // amount so the rows below it stay on screen. "Above" is measured against
+        // the ANCHOR ROW's top (the anchor's shell y + the offset into it), not
+        // against list.contentY: a batch of measurements runs before the Column
+        // has repositioned the shells for the compensations already applied, so
+        // contentY has moved while the shells' y have not — but the anchor's
+        // shell has not moved either, which keeps the comparison in one frame.
+        // The row that straddles the top edge (the anchor) is NOT compensated: a
+        // reader is inside that row, so its own growth must not move them off it.
+        const anchorAt = page.topRowId.length > 0
+                ? Mgr.messageModel.rowForId(page.topRowId) : -1
+        const anchorSh = anchorAt >= 0 ? page.rowItem(anchorAt) : null
+        const vpTop = (anchorSh && anchorSh.rowKey === page.topRowId)
+                ? anchorSh.y + page.topRowOffset : list.contentY
+        const oldBottom = shell.y + shell.height - d
+        if (oldBottom <= vpTop + 0.5) {
+            // The anchor row is unchanged by this: skip the anchor re-read
+            // while the shells still hold the pre-shift positions.
+            page.adjustingScroll = true
+            list.contentY = Math.max(0, list.contentY + d)
+            page.adjustingScroll = false
+        }
+    }
+    // Set while a programmatic contentY nudge is compensating a height change;
+    // onContentYChanged skips the synchronous anchor read (shells still hold the
+    // pre-shift positions).
+    property bool adjustingScroll: false
+    // True for a short window after any row height change: the Column repositions
+    // the shells on its next polish, so until then the shells' y and contentY do
+    // not agree. Reading the anchor there would take a stale row/offset and
+    // poison the next compensation.
+    property bool layoutSettling: false
+    Timer {
+        id: layoutSettleTimer
+        interval: 30
+        repeat: false
+        onTriggered: {
+            page.layoutSettling = false
+            if (!page.pendingFirstScroll && !page.pendingRestore)
+                page.updateTopAnchor()
+        }
+    }
+    /// The row under the viewport's top edge, from the shells' own y positions
+    /// (binary search: they are laid out top to bottom in order).
+    function topVisibleRow() {
+        const n = Mgr.messageModel.count
+        var lo = 0
+        var hi = n - 1
+        var ans = -1
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1
+            const sh = page.rowItem(mid)
+            if (!sh)
+                return ans
+            if (sh.y + sh.height > list.contentY + 0.5) {
+                ans = mid
+                hi = mid - 1
+            } else {
+                lo = mid + 1
+            }
+        }
+        return ans
+    }
+    function updateTopAnchor() {
+        if (Mgr.messageModel.count === 0 || list.height <= 0)
+            return
+        const idx = page.topVisibleRow()
+        if (idx < 0)
+            return
+        const sh = page.rowItem(idx)
+        page.topRowId = Mgr.messageModel.idAt(idx)
+        page.topRowOffset = sh ? Math.max(0, list.contentY - sh.y) : 0
+    }
+
+    // A chat switch is waiting for the newest transcript paint before restoring
+    // its reading position — never anchor into the previous chat's rows. The
+    // timer resolves an open that never paints (wire down): scrolling still
+    // works, it just falls back to the end.
+    property bool awaitingTranscriptPaint: false
+    // While a session switch is landing (first scroll or restore), row bodies stay
+    // unbuilt: the shells' fallback heights position the landing, and only the
+    // rows around it get their bubbles. Without this the view sits at contentY
+    // 0 for a frame and builds the TOP rows' bubbles, only to throw them away
+    // when the pin jumps to the end (an 18-row chat's open stalled on both ends).
+    property bool bodiesEnabled: true
 
     function setFollowEnd(on) {
         if (pinnedToEnd === on)
@@ -586,8 +733,55 @@ Kirigami.Page {
         pinnedToEnd = on
         Mgr.timingMark("follow " + (on ? "on" : "off")
                        + " y=" + Math.round(list.contentY) + "/"
-                       + Math.round(list.contentHeight - list.height)
+                       + Math.round(maxScrollY())
                        + " moving=" + list.moving + " dragging=" + list.dragging)
+    }
+
+    /// True while a USER gesture is moving the viewport: the Flickable's own
+    /// drag/flick/wheel animation (`moving`/`dragging`/`flicking`) or a drag on
+    /// the scrollbar. Programmatic pins and layout corrections do not count — a
+    /// layout correction once read as a scroll-away and turned the follow off for
+    /// good on the first frame after a chat landed.
+    function userScrolling() {
+        return list.moving || list.dragging || list.flicking || listScrollBar.pressed
+    }
+    /// A user gesture settled: follow iff its end position is the end of the
+    /// transcript (Android's settle rule). Growth is never allowed to fight the
+    /// gesture; only this decides where the reader ended up.
+    function settleUserScroll() {
+        if (page.pendingFirstScroll || page.pendingRestore)
+            return
+        page.setFollowEnd(page.atEndNow())
+        if (page.pinnedToEnd)
+            page.pinToEnd()
+    }
+
+    Timer {
+        id: paintWaitTimer
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            if (!page.awaitingTranscriptPaint)
+                return
+            page.awaitingTranscriptPaint = false
+            if (page.pendingFirstScroll || page.pendingRestore) {
+                page.applySessionScroll()
+            } else {
+                page.bodiesEnabled = true
+                if (page.pinnedToEnd)
+                    page.pinToEnd()
+            }
+        }
+    }
+    // The landing position is applied on a timer, not in a callLater chain: a
+    // model reset (a chat switch) rebuilds the delegates, and that happens on a
+    // later event-loop pass than the rows landing. Timer retries give the frame
+    // a chance to run until the row shells exist (bounded by scrollWaitDeadline).
+    Timer {
+        id: scrollApplyTimer
+        interval: 8
+        repeat: false
+        onTriggered: page.applySessionScrollNow()
     }
     // Shared-file downloads, keyed by the OWNING session's display id AND the
     // server-side path — both come from the core's `FileEvent` now. A path alone
@@ -652,25 +846,40 @@ Kirigami.Page {
             page.keepScrolled()
             page.applySessionScroll()
         }
+        function onTranscriptPainted() {
+            // The model now holds the transcript the session switch asked for.
+            page.awaitingTranscriptPaint = false
+            paintWaitTimer.stop()
+            if (page.pendingFirstScroll || page.pendingRestore)
+                page.applySessionScroll()
+            else if (page.pinnedToEnd)
+                page.pinToEnd()
+        }
         function onOlderRowsPrepended(n) {
             // A reader AT THE END stays at the end; a prepend above must not drag the
             // viewport n rows back into history.
             if (page.pinnedToEnd) {
                 page.pinToEnd()
+                page.loadingOlder = false
                 return
             }
-            const anchorId = page.topRowId
-            Qt.callLater(function() {
-                // Find the row by ID after the insert: this is correct whether or not
-                // the view has relaid out yet, which `indexAt` + n is not.
-                const at = Mgr.messageModel.rowForId(anchorId)
-                if (at >= 0) {
-                    Mgr.timingMark("older page: " + n + " rows, holding " + anchorId
-                                   + " at row " + at)
-                    list.positionViewAtIndex(at, ListView.Beginning)
-                }
-                page.loadingOlder = false
-            })
+            // Rows were inserted at the TOP. Every shell's height is known at once
+            // (unmeasured rows use the fallback the shell itself binds to), so the
+            // new rows occupy sum(heights) + n*spacing above the old first row:
+            // shifting contentY by that keeps the anchor row at the same screen
+            // position. The anchor row/offset are preserved by construction; the
+            // Column repositions on its next polish, so keep the anchor read frozen
+            // until then.
+            var shift = 0
+            for (var i = 0; i < n; ++i)
+                shift += page.rowHeightFor(Mgr.messageModel.idAt(i)) + listColumn.spacing
+            Mgr.timingMark("older page: " + n + " rows, holding " + page.topRowId)
+            page.layoutSettling = true
+            page.adjustingScroll = true
+            list.contentY = Math.max(0, list.contentY + shift)
+            page.adjustingScroll = false
+            layoutSettleTimer.restart()
+            page.loadingOlder = false
         }
         function onOnlineChanged() { page.keepScrolled(); page.updateSlashPopup() }
         // The core refuses a changed roam card before it dials. This is not a
@@ -751,34 +960,36 @@ Kirigami.Page {
         return out
     }
 
-    // Scroll to the end only when the user is already pinned there. The jump is
-    // deferred (so it lands after the model has relaid out) and repeated until it
-    // converges — see pinToEnd, which is the only thing that ever positions the
-    // view at the end. Auto-scrolling on every chunk would fight a manual scroll,
-    // and a single deferred jump snaps to the contentHeight measured BEFORE the
-    // last rows were realized (that was the "opens a few messages short of the
-    // bottom" bug).
+    // Keep the viewport at the end while the reader follows it. Called on every
+    // model/progress change; the pin is arithmetic (contentHeight - height) and
+    // exact, so there is no layout chain to wait for.
     function keepScrolled() {
         if (pinnedToEnd)
             page.pinToEnd()
     }
 
     function handleSessionSwitch() {
+        const prev = scrollSession
         // Park the outgoing chat's draft under the id it was typed for, then put the
         // incoming chat's own back (the composer is one field for the whole app).
-        if (scrollSession.length > 0) {
-            draftText[scrollSession] = chatInput ? chatInput.text : ""
-            draftFiles[scrollSession] = page.pendingFiles
+        if (prev.length > 0) {
+            draftText[prev] = chatInput ? chatInput.text : ""
+            draftFiles[prev] = page.pendingFiles
         }
-        // Remember where the outgoing chat was scrolled before the model swaps — and
-        // what it looked like, so the return can tell "still where I left it" from
-        // "something arrived while I was gone".
-        if (scrollSession.length > 0) {
-            if (list.contentHeight > 0)
-                scrollMem[scrollSession] = list.contentHeight - list.height - list.contentY
-            seenStamp[scrollSession] = Mgr.sessionStamp(scrollSession)
+        // Remember where the outgoing chat was scrolled before the model swaps — as
+        // "at the end", or the row at the viewport's top edge plus the pixel offset
+        // into it. And what the chat looked like, so the return can tell "still
+        // where I left it" from "something arrived while I was gone".
+        if (prev.length > 0) {
+            if (page.pinnedToEnd)
+                scrollMem[prev] = { atEnd: true }
+            else if (page.topRowId.length > 0)
+                scrollMem[prev] = { id: page.topRowId, offset: page.topRowOffset, atEnd: false }
+            seenStamp[prev] = Mgr.sessionStamp(prev)
         }
         scrollSession = Mgr.currentSessionId
+        if (scrollSession === prev)
+            return      // a title/stamp refresh of the chat already on screen
         if (chatInput) {
             const parked = draftText[scrollSession] || ""
             chatInput.text = parked
@@ -793,8 +1004,19 @@ Kirigami.Page {
         pendingRestore = false
         pendingFirstScroll = false
         scrollApplyAttempts = 0
-        if (scrollSession.length === 0)
+        scrollWaitDeadline = 0
+        awaitingTranscriptPaint = false
+        paintWaitTimer.stop()
+        scrollApplyTimer.stop()
+        page.rowHeights = ({})      // row ids can repeat across chats (@n live rows)
+        page.topRowId = ""
+        page.topRowOffset = 0
+        if (scrollSession.length === 0) {
+            bodiesEnabled = true
             return
+        }
+        // Hold the row bodies until the landing position is set (see bodiesEnabled).
+        bodiesEnabled = false
         // "" means the server never lists this chat — a thread chat lives in the
         // assistant project, which session/list filters out — so there is nothing to
         // compare and the newest message is the only honest landing spot. That is also
@@ -810,6 +1032,11 @@ Kirigami.Page {
             pendingFirstScroll = true
             pinnedToEnd = true
         }
+        scrollWaitDeadline = Date.now() + 1500
+        // The new transcript lands asynchronously (from the cache or the server);
+        // restore / first-scroll wait for it rather than acting on the old rows.
+        awaitingTranscriptPaint = true
+        paintWaitTimer.restart()
     }
 
     // Scroll-back: ask the core for older items when the view nears the top.
@@ -824,76 +1051,119 @@ Kirigami.Page {
         Mgr.loadOlder(40)
     }
 
-    /// Put the view at the end, ONCE.
+    /// Put the view at the end: set contentY to contentHeight - height.
+    /// contentHeight is the Column's exact height (rows laid out from y=0 by
+    /// their real heights), so this subtraction lands on the newest row.
     ///
-    /// Convergence comes from `onContentHeightChanged`, not from a loop: delegates are
-    /// measured lazily (images decode after their row exists, a tall bubble's height is
-    /// an estimate until it is realized), so the end keeps moving through the first
-    /// frames and every move calls this again. A few cheap corrections.
-    ///
-    /// It used to be a bounded FORTY-PASS loop of `positionViewAtEnd()`, and that call
-    /// forces a full layout of the whole window. Measured on a roam open: five
-    /// consecutive main-thread stalls of 0.4-1s AFTER the transcript had painted
-    /// (2026-11-21) — the paint was never the problem, the pin was.
-    ///
-    /// `pendingFirstScroll` still exists: it gates scroll-back until the chat has
-    /// landed on its newest row, and it is cleared on the first pin that finds the view
-    /// at the end with rows on screen.
+    /// `pendingFirstScroll` still exists: it gates scroll-back until the chat
+    /// has landed on its newest row; it clears on the first pin that finds rows
+    /// laid out and the view at the end.
     function pinToEnd() {
         if (!pinnedToEnd || list.height <= 0 || Mgr.messageModel.count === 0)
             return
-        list.positionViewAtEnd()
-        if (list.atYEnd && page.pendingFirstScroll) {
+        if (list.dragging)
+            return      // the reader's own drag decides where the viewport is
+        const target = page.maxScrollY()
+        if (Math.abs(list.contentY - target) > 0.5)
+            list.contentY = target
+        if (page.pendingFirstScroll && !page.awaitingTranscriptPaint
+                && list.contentHeight > 0 && page.atEndNow()) {
             page.pendingFirstScroll = false
+            page.bodiesEnabled = true
             Mgr.timingMark("opened " + page.scrollSession + " at the end")
         }
     }
 
+    property double scrollWaitDeadline: 0
     function applySessionScroll() {
         if (!pendingFirstScroll && !pendingRestore)
             return
-        // Defer so the jump lands after the new transcript is laid out.
-        Qt.callLater(function() {
-            // Wait through the model reset and a few layout passes. On a chat
-            // switch contentHeight can still describe the outgoing transcript,
-            // so checking only for zero is not sufficient.
-            if (page.scrollApplyAttempts < 4) {
-                ++page.scrollApplyAttempts
-                page.applySessionScroll()
-                return
-            }
-            // A large transcript may need additional passes before its first
-            // delegate has a useful height.
-            if (Mgr.messageModel.count > 0 && list.contentHeight <= 0
-                && page.scrollApplyAttempts < 20) {
-                ++page.scrollApplyAttempts
-                page.applySessionScroll()
-                return
-            }
+        if (awaitingTranscriptPaint)
+            return
+        // Defer so the jump lands after the model update is laid out.
+        scrollApplyTimer.restart()
+    }
+    function applySessionScrollNow() {
+        if (!page.pendingFirstScroll && !page.pendingRestore)
+            return
+        if (page.awaitingTranscriptPaint)
+            return
+        if (Mgr.messageModel.count === 0) {
+            // The window landed empty (a new chat, or a failed open): nothing
+            // to restore; the next rows that arrive land at the end.
+            page.pendingFirstScroll = false
+            page.pendingRestore = false
             page.scrollApplyAttempts = 0
-            if (page.pendingFirstScroll) {
-                page.pinToEnd()
-            } else if (page.pendingRestore) {
-                // Same rule for a restore: with nothing painted there is no height to
-                // measure from, and clearing the flag here parked the view at the top.
-                if (Mgr.messageModel.count === 0)
-                    return
+            page.bodiesEnabled = true
+            page.setFollowEnd(true)
+            return
+        }
+        // Wait for the Column to lay out the row shells: a model update (above
+        // all a reset) lands a frame before the shells carry positions/heights.
+        if (++page.scrollApplyAttempts < 4
+            || (list.contentHeight <= 0 && Date.now() < page.scrollWaitDeadline)) {
+            scrollApplyTimer.restart()
+            return
+        }
+        if (page.pendingFirstScroll) {
+            page.pinToEnd()
+            // Even if the pin could not clear the flag yet (contentHeight still
+            // growing), let the bodies around the landing measure so it can.
+            if (page.pendingFirstScroll && list.contentHeight > 0)
+                page.bodiesEnabled = true
+            page.scrollApplyAttempts = 0
+            return
+        }
+        if (page.pendingRestore) {
+            const saved = page.scrollMem[page.scrollSession]
+            if (!saved || saved.atEnd) {
                 page.pendingRestore = false
-                // Stored as the DISTANCE FROM THE END, not as contentY: the core fills the
-                // history in pages, so the same reading position is a different absolute
-                // offset on every open and restoring the old number landed near — but not at
-                // — wherever the user had been.
-                const d = page.scrollMem[page.scrollSession]
-                if (d !== undefined) {
-                    if (d <= 1) {
-                        page.pinnedToEnd = true
-                        page.pinToEnd()
-                    } else {
-                        list.contentY = Math.max(0, list.contentHeight - list.height - d)
-                    }
-                }
+                page.scrollApplyAttempts = 0
+                page.bodiesEnabled = true
+                page.setFollowEnd(true)
+                page.pinToEnd()
+                return
             }
-        })
+            const at = saved.id ? Mgr.messageModel.rowForId(saved.id) : -1
+            const sh = at >= 0 ? page.rowItem(at) : null
+            if (at < 0) {
+                // The saved row is not in this window (the history page it was
+                // on has not been loaded): the newest message is the only
+                // honest landing spot.
+                page.pendingRestore = false
+                page.scrollApplyAttempts = 0
+                page.bodiesEnabled = true
+                page.setFollowEnd(true)
+                page.pinToEnd()
+                return
+            }
+            if (!sh) {
+                if (Date.now() < page.scrollWaitDeadline) {
+                    scrollApplyTimer.restart()
+                    return
+                }
+                page.pendingRestore = false
+                page.scrollApplyAttempts = 0
+                page.bodiesEnabled = true
+                page.setFollowEnd(true)
+                page.pinToEnd()
+                return
+            }
+            page.pendingRestore = false
+            page.scrollApplyAttempts = 0
+            // The anchor row is placed at the same offset from the viewport's
+            // top edge it had when the reader left: exact independent of how
+            // tall (or estimated) the rows above it are.
+            list.contentY = Math.max(0, Math.min(page.maxScrollY(),
+                                                 sh.y + saved.offset))
+            // Read the anchor from the fallback layout BEFORE the bodies
+            // around it load: the first measurement runs rowHeightShifted,
+            // which must not compensate the anchor row itself (it would add
+            // the row's own growth to the restored offset).
+            page.updateTopAnchor()
+            page.bodiesEnabled = true
+            page.setFollowEnd(page.atEndNow())
+        }
     }
 
     contentItem: ColumnLayout {
@@ -1277,120 +1547,148 @@ Kirigami.Page {
                     Layout.fillHeight: true
                     Layout.bottomMargin: Kirigami.Units.largeSpacing
 
-                    ListView {
+                    // Every row is a cheap SHELL laid out by a Column, not a
+                    // virtualized ListView: ListView rewrites all rows' positions
+                    // when a delegate's height changes while scrolled (measured:
+                    // shrinking a row above the viewport shifted every row by -2d
+                    // while contentHeight stayed the plain sum, so pinToEnd landed
+                    // short of the newest row). A Column positions rows from y=0 by
+                    // their heights — exact, contentHeight literally its height —
+                    // and the heavy bubble inside each shell is Loader-gated to the
+                    // viewport, so this does not render all markdown at once.
+                    Flickable {
                     id: list
+                    objectName: "transcriptView"
                     anchors.fill: parent
                     clip: true
-                    model: Mgr.messageModel
-                    spacing: Kirigami.Units.largeSpacing
                     boundsBehavior: Flickable.StopAtBounds
-                    // Track pin state only from real user scrolls (wheel/drag/flick all
-                    // set `moving`); the programmatic reset on messagesChanged and the
-                    // positionViewAtEnd jump don't, so they can't clear the pin.
+                    contentWidth: width
+                    contentHeight: listColumn.height
+                    // Every way the reader can move — drag, flick, wheel, trackpad,
+                    // scrollbar — changes contentY, and every programmatic jump does
+                    // too. Both are read from the same position: atEndNow() compares
+                    // contentY with contentHeight - height, so a pin landing at the end
+                    // keeps the follow on and a scroll away turns it off.
                     onContentYChanged: {
-                        // Every way the reader can move — drag, flick, wheel, trackpad,
-                        // scrollbar — lands here, because all of them change contentY.
-                        // This is the one place that answers "are we at the end?"; it
-                        // used to consult Flickable.moving, which only a drag sets.
-                        page.setFollowEnd(list.atYEnd)
-                        page.topRowId = Mgr.messageModel.idAt(
-                            list.indexAt(1, Math.max(0, list.contentY) + 2))
+                        if (!page.pendingFirstScroll && !page.pendingRestore
+                                && page.userScrolling())
+                            page.setFollowEnd(page.atEndNow())
+                        // Skip only while a shell height change has the layout
+                        // mid-pass (see layoutSettling): any other move — the
+                        // reader's or a programmatic jump — keeps the anchor true.
+                        if (!page.adjustingScroll && !page.layoutSettling)
+                            page.updateTopAnchor()
                         page.maybeLoadOlder()
                     }
-                    onCountChanged: page.applySessionScroll()
-                    // The end moves as rows measure and images decode: every height change while
-                    // pinned is one more pass of the pin (pinToEnd is a no-op if a chain is running).
+                    // Rows measuring, images decoding and text streaming all move the
+                    // end: one pin pass each while the reader is following it.
                     onContentHeightChanged: {
+                        page.applySessionScroll()
+                        if (!page.pendingFirstScroll && !page.pendingRestore
+                                && list.contentY > page.maxScrollY() + 0.5)
+                            list.contentY = page.maxScrollY()
+                        if (page.pinnedToEnd)
+                            page.pinToEnd()
+                    }
+                    onHeightChanged: {
                         page.applySessionScroll()
                         if (page.pinnedToEnd)
                             page.pinToEnd()
                     }
-                    onHeightChanged: page.applySessionScroll()
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    // A bounded cache with recycling, not "keep everything realized".
-                    // The model only ever holds the core's 60-item window, but every
-                    // scroll-up prepends another 40 (CLIENT_WINDOW / load_older), so a
-                    // long read grew the live set without limit — and each row
-                    // instantiates its full bubble tree. Measured on a reset: 2000px
-                    // realized ~28 delegates and cost 440-670ms of main-thread work;
-                    // 800px keeps a screen of slack on each side (enough that the
-                    // scrollbar does not collapse mid-drag) and cut that to ~400ms.
-                    // reuseItems recycles the delegates that leave the window instead
-                    // of tearing them down and rebuilding them on the way back.
-                    cacheBuffer: 800
-                    reuseItems: true
+                    // A user gesture (drag, flick, wheel animation, scrollbar drag)
+                    // decides follow when it settles; a programmatic/layout move
+                    // never does.
+                    onMovementEnded: page.settleUserScroll()
+                    onFlickEnded: page.settleUserScroll()
+                    onDraggingChanged: if (!list.dragging && !list.moving && !list.flicking)
+                                           page.settleUserScroll()
+                    ScrollBar.vertical: ScrollBar {
+                        id: listScrollBar
+                        policy: ScrollBar.AsNeeded
+                        onPressedChanged: if (!pressed && !list.moving && !list.flicking
+                                              && !list.dragging)
+                                              page.settleUserScroll()
+                    }
 
-                    // The waiting bubble is an INLINE footer row: it participates in
-                    // contentHeight, so positionViewAtEnd reveals the last message and
-                    // the bubble together and neither is ever covered.
-                    // The waiting bubble is an INLINE footer row: it participates in
-                    // contentHeight, so positionViewAtEnd reveals the last message and the
-                    // bubble together and neither is ever covered. (The advisor's notes are
-                    // ordinary ROWS in the stream, not a card down here — docs/ADVISOR.md.)
-                    //
-                    // A tool chip is the progress line only while it is still BOTH labelled
-                    // and running: `summary` is the model's one-line framing of the run, but
-                    // it stays on the chip after the call completes, so a label alone cannot
-                    // stand in for liveness. Either half alone leaves the footer to say the
-                    // turn is alive — the wait before the first chip has a name, the model
-                    // thinking between calls, turns that answer in text only, and an adopted
-                    // turn (grouse#62) whose chip has a name while its run is still going.
-                    footer: Rectangle {
-                                visible: Mgr.prompting &&
-                                         !(Mgr.messageModel.lastLive &&
-                                           Mgr.messageModel.lastSummary.length > 0)
-                                width: ListView.view ? ListView.view.width : 0
-                                height: visible ? waitRow.implicitHeight + Kirigami.Units.smallSpacing : 0
-                                color: "transparent"
-                                Row {
-                                    id: waitRow
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Kirigami.Units.largeSpacing * 1.5
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Kirigami.Units.smallSpacing
-                                    Rectangle {
-                                        width: waitInner.implicitWidth + Kirigami.Units.smallSpacing * 2
-                                        height: waitInner.implicitHeight + Kirigami.Units.smallSpacing
-                                        radius: 16
-                                        color: Kirigami.Theme.alternateBackgroundColor
-                                        border.color: Kirigami.Theme.disabledTextColor
-                                        border.width: 1
-                                        Row {
-                                            id: waitInner
-                                            anchors.centerIn: parent
-                                            spacing: Kirigami.Units.smallSpacing
-                                            BusyIndicator {
-                                                id: busy
-                                                width: 18
-                                                height: 18
-                                                running: Mgr.prompting
-                                            }
-                                            Controls.Label {
-                                                text: {
-                                                    const base = qsTr("Grouse is working…")
-                                                    // Debug readout rides on the same label rather than a
-                                                    // second row, which would shift the bubble's height
-                                                    // every second while a turn streams.
-                                                    const diag = (Mgr.debugTools && page.turnDiagText.length > 0)
-                                                                 ? "  ·  " + page.turnDiagText : ""
-                                                    return base + diag
-                                                }
-                                                // PlainText: the diag carries tool/model-supplied text and
-                                                // AutoText would parse it as markup.
-                                                textFormat: Text.PlainText
-                                                opacity: 0.8
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    Column {
+                        id: listColumn
+                        width: list.width
+                        spacing: Kirigami.Units.largeSpacing
+                        onChildrenChanged: page.applySessionScroll()
 
-                    // Inline delegate (a separate-file delegate loses the `model`
-                    // context for root-object bindings; inline works). Reads role names
-                    // from the MessageListModel via `model.<role>`.
+                    // Row shell: a cheap Item whose height is the row's measured (or
+                    // remembered) height, plus a Loader that builds the bubble only
+                    // while the row is in or near the viewport.
+                    Repeater {
+                    id: rowRepeater
+                    model: Mgr.messageModel
                     delegate: Item {
-                        id: mdel
-                        width: ListView.view.width
+                        id: shell
+                        width: list.width
+
+                        // `model.id` is the core's stable row key (message id,
+                        // tool_call_id or @n) — the same key the model indexes by. A row
+                        // that leaves the viewport keeps the height it last measured, so
+                        // the layout never moves on its own; an unmeasured row uses a
+                        // cheap fallback.
+                        readonly property string rowKey: model.id ? String(model.id) : ""
+                        readonly property bool nearViewport: {
+                            if (!page.bodiesEnabled)
+                                return false
+                            // A fresh shell sits at y=0 until the Column positions it;
+                            // treating that as "near" built every bubble at once.
+                            if (!(index === 0 || y > 0.5))
+                                return false
+                            const h = page.rowHeightFor(shell.rowKey)
+                            return y + h >= list.contentY - page.rowPreload
+                                && y <= list.contentY + list.height + page.rowPreload
+                        }
+                        property real lastHeight: 0
+                        height: rowLoader.item ? rowLoader.item.height
+                              : page.rowHeightFor(shell.rowKey)
+
+                        // The body's height changed (loaded, streamed, decoded an
+                        // image, collapsed): remember it and keep the viewport steady.
+                        onHeightChanged: {
+                            const d = height - lastHeight
+                            const first = lastHeight <= 0
+                            lastHeight = height
+                            // A fresh shell's first height (0 → fallback) is not a
+                            // shift: its y is not assigned yet, so treating it as a
+                            // change above the viewport would nudge contentY.
+                            if (first || Math.abs(d) < 0.5)
+                                return
+                            if (rowLoader.item)
+                                page.rememberRowHeight(shell.rowKey, height)
+                            page.rowHeightShifted(shell, d)
+                        }
+                        onRowKeyChanged: lastHeight = height
+
+                        Loader {
+                            id: rowLoader
+                            width: parent.width
+                            active: false
+                            sourceComponent: rowBody
+                        }
+                        // Delayed: activation reads `y`, which the Column derives
+                        // from the heights, which derive from the loaded body — bound
+                        // synchronously that is a binding loop.
+                        Binding {
+                            target: rowLoader
+                            property: "active"
+                            value: shell.nearViewport
+                            delayed: true
+                        }
+
+                        // Inline Component (not a separate file): the body reads
+                        // `model.<role>` from THIS delegate's context, which a Loader's
+                        // inline Component inherits. Reads role names from the
+                        // MessageListModel via `model.<role>`.
+                        Component {
+                            id: rowBody
+                            Item {
+                                id: mdel
+                                width: shell.width
 
                         readonly property string messageRole: model.role ? model.role : ""
                         readonly property string messageText: model.text ? model.text : ""
@@ -1471,7 +1769,7 @@ Kirigami.Page {
 
                         readonly property real pad: Kirigami.Units.smallSpacing * 2
                         readonly property real gap: Kirigami.Units.largeSpacing * 1.5
-                        // QQC2's vertical scrollbar overlays the ListView viewport;
+                        // QQC2's vertical scrollbar overlays the transcript viewport;
                         // reserve its width so bubbles/chips never sit underneath it.
                         readonly property real scrollbarReserve: Kirigami.Units.gridUnit * 1.5
                         readonly property real maxW: Math.max(0, mdel.width - mdel.gap * 2 - mdel.scrollbarReserve)
@@ -2556,37 +2854,98 @@ Controls.ToolButton {
     Accessible.name: ToolTip.text
     onClicked: Mgr.copyToClipboard(mdel.messageText)
 }
+                                }       // errorBanner Rectangle
+                            }           // mdel (the bubble body)
+                        }               // Component rowBody
+                    }                   // delegate Item (shell)
+                    }                   // Repeater rowRepeater
+
+                    // The waiting bubble is an INLINE footer row after the transcript:
+                    // it participates in contentHeight, so pinToEnd reveals the last
+                    // message and the bubble together. (The advisor's notes are ordinary
+                    // ROWS in the stream, not a card down here — docs/ADVISOR.md.)
+                    //
+                    // A tool chip is the progress line only while it is still BOTH labelled
+                    // and running: `summary` is the model's one-line framing of the run, but
+                    // it stays on the chip after the call completes, so a label alone cannot
+                    // stand in for liveness. Either half alone leaves this row to say the
+                    // turn is alive — the wait before the first chip has a name, the model
+                    // thinking between calls, turns that answer in text only, and an adopted
+                    // turn (grouse#62) whose chip has a name while its run is still going.
+                    Rectangle {
+                        visible: Mgr.prompting &&
+                                 !(Mgr.messageModel.lastLive &&
+                                   Mgr.messageModel.lastSummary.length > 0)
+                        width: list.width
+                        height: visible ? waitRow.implicitHeight + Kirigami.Units.smallSpacing : 0
+                        color: "transparent"
+                        Row {
+                            id: waitRow
+                            anchors.left: parent.left
+                            anchors.leftMargin: Kirigami.Units.largeSpacing * 1.5
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Kirigami.Units.smallSpacing
+                            Rectangle {
+                                width: waitInner.implicitWidth + Kirigami.Units.smallSpacing * 2
+                                height: waitInner.implicitHeight + Kirigami.Units.smallSpacing
+                                radius: 16
+                                color: Kirigami.Theme.alternateBackgroundColor
+                                border.color: Kirigami.Theme.disabledTextColor
+                                border.width: 1
+                                Row {
+                                    id: waitInner
+                                    anchors.centerIn: parent
+                                    spacing: Kirigami.Units.smallSpacing
+                                    BusyIndicator {
+                                        id: busy
+                                        width: 18
+                                        height: 18
+                                        running: Mgr.prompting
+                                    }
+                                    Controls.Label {
+                                        text: {
+                                            const base = qsTr("Grouse is working…")
+                                            // Debug readout rides on the same label rather than a
+                                            // second row, which would shift the bubble's height
+                                            // every second while a turn streams.
+                                            const diag = (Mgr.debugTools && page.turnDiagText.length > 0)
+                                                         ? "  ·  " + page.turnDiagText : ""
+                                            return base + diag
+                                        }
+                                        // PlainText: the diag carries tool/model-supplied text and
+                                        // AutoText would parse it as markup.
+                                        textFormat: Text.PlainText
+                                        opacity: 0.8
+                                    }
+                                }
+                            }
                         }
                     }
-                }
+                    }                       // Column listColumn
+                    }                       // Flickable list
 
-                    // One-click jump back to the bottom when the user has scrolled up
-                    // more than a viewport's worth of content. atYEnd is the Flickable's
-                    // own verdict and is the authority here: with recycled delegates a
-                    // pooled row's height is an average estimate, so re-deriving "is
-                    // there content below" from contentHeight minus contentY could claim
-                    // overflow while the list sat at its end (arrow showing with nowhere
-                    // left to scroll).
+                    // One-click jump back to the bottom when the user has scrolled up.
+                    // Visibility reads the same arithmetic the scroll uses (contentY
+                    // against contentHeight - height) from the live values; Flickable.atYEnd
+                    // is stale after a height change and showed the arrow while the list
+                    // sat at its end.
                     Controls.Button {
 
 id: jumpToBottomButton
 icon.name: "go-down"
 display: Controls.AbstractButton.IconOnly
 Accessible.name: qsTr("Jump to the newest message")
-                        visible: !list.atYEnd
+                        visible: !page.atEndOfList
                         z: 2
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.rightMargin: Kirigami.Units.largeSpacing + Kirigami.Units.gridUnit * 1.5
                         anchors.bottomMargin: Kirigami.Units.largeSpacing
                         onClicked: {
-                            // Pin first, then let pinToEnd converge: an animation would land on the
-                            // end as it is measured at this instant, and a row that measures after
-                            // that leaves the reader short of it (the "press it twice" bug).
-                            pinnedToEnd = true
+                            page.setFollowEnd(true)
                             page.pinToEnd()
                             if (page.scrollSession.length > 0)
-                                page.scrollMem[page.scrollSession] = 0
+                                page.scrollMem[page.scrollSession] = { atEnd: true }
                         }
                     }
 
@@ -3520,7 +3879,7 @@ onClicked: page.pickSlashCommand(modelData)
         chatInput.focus = true
         // Sending means the user wants to be at the bottom to see the reply — and the new
         // row plus the waiting bubble both change the content height after the jump.
-        pinnedToEnd = true
+        page.setFollowEnd(true)
         page.pinToEnd()
     }
     function resetInput() {
