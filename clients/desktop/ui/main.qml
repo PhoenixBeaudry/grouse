@@ -909,10 +909,10 @@ Controls.ApplicationWindow {
                     }
 
                     // A mode is written at `session/new` and cannot be changed after,
-                    // so the choice belongs here rather than in the chat — as a SWITCH
-                    // beside the row (grouse#56), not a two-item dropdown: a plain chat
-                    // is the default and must cost one click, and the label says which
-                    // chat the row will make before it makes it.
+                    // so the choice belongs here rather than in the chat — as a slide
+                    // toggle beside the row (grouse#56), not a two-item dropdown: a plain
+                    // chat is the default and must cost one click, and the button label
+                    // says which chat the row will make before it makes it.
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
@@ -931,13 +931,12 @@ Controls.ApplicationWindow {
                                           ? qsTr("Start a chat with the dev advisor, run labels and tools")
                                           : qsTr("Start an ordinary chat")
                         }
-                        Controls.Label {
-                            text: qsTr("Dev")
-                            color: Kirigami.Theme.disabledTextColor
-                            font.pixelSize: Math.max(11, Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.85))
-                        }
-                        Controls.Switch {
+                        SlidingIconToggle {
+                            id: newChatKindToggle
                             checked: root.newChatDevMode
+                            offIconSource: "qrc:/icons/chat-symbolic.svg"
+                            onIconSource: "qrc:/icons/dev-mode-symbolic.svg"
+                            accessibleName: qsTr("Dev chat")
                             onToggled: root.newChatDevMode = checked
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Make the next chat a dev chat")

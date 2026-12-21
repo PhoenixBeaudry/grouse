@@ -71,6 +71,12 @@ configure_file(qml/tst_imagecard.qml.in
 set(MODELPICKER_UI_URL "file://${CMAKE_CURRENT_SOURCE_DIR}/../ui")
 configure_file(qml/tst_modelpicker.qml.in
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_modelpicker.qml @ONLY)
+# SlidingIconToggle: the New chat kind's chat/dev icon slider. Property-only
+# component; bake in the UI dir so its test can point the two glyph sources at the
+# tree's own SVGs.
+set(TOGGLE_UI_URL "file://${CMAKE_CURRENT_SOURCE_DIR}/../ui")
+configure_file(qml/tst_slidingicontoggle.qml.in
+    ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_slidingicontoggle.qml @ONLY)
 # Plain QML tests pass through unchanged (no placeholders).
 configure_file(qml/tst_combobox.qml
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_combobox.qml COPYONLY)

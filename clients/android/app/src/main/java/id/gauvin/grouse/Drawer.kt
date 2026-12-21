@@ -15,8 +15,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
@@ -36,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -92,6 +96,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import android.widget.Toast
@@ -111,6 +118,48 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 
+/** The new-chat kind as a slide toggle: chat on the LEFT (the default) and dev on the
+ *  RIGHT. The two glyphs carry the options (the row no longer says "Dev" next to a stock
+ *  Switch) and the thumb slides to whichever is selected. */
+@Composable
+private fun NewChatKindToggle(devMode: Boolean, onDevModeChange: (Boolean) -> Unit) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (devMode) 28.dp else 0.dp,
+        animationSpec = tween(durationMillis = 160),
+        label = "newChatKindThumb",
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 58.dp, height = 30.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .toggleable(value = devMode, role = Role.Switch, onValueChange = onDevModeChange)
+            .semantics { contentDescription = "Dev chat" }
+    ) {
+        Box(
+            Modifier
+                .offset(x = 2.dp + thumbOffset, y = 2.dp)
+                .size(26.dp)
+                .background(MaterialTheme.colorScheme.primary, CircleShape)
+        )
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null,
+                    tint = if (devMode) MaterialTheme.colorScheme.outline
+                           else MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp))
+            }
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_dev_mode), contentDescription = null,
+                    tint = if (devMode) MaterialTheme.colorScheme.onPrimary
+                           else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
 /** The drawer's chats area: projects (collapsible groups of sessions, grouped by cwd —
  *  grouped by goose's project id) on top,
  *  free chats below. The project list is the union of names seen in session cwds and the
@@ -123,8 +172,9 @@ fun DrawerChats(cm: ConnectionManager, onOpen: () -> Unit, onOpenProject: (Strin
     query: String = "", onClearQuery: () -> Unit = {}) {
     var showNewProject by remember { mutableStateOf(false) }
     // The creation row asks which KIND of chat: a mode is written at `session/new` and
-    // cannot be changed afterwards (goose has no tag mutation), so it is chosen here. A switch
-    // beside the row rather than a menu, because the default (plain chat) should cost one tap.
+    // cannot be changed afterwards (goose has no tag mutation), so it is chosen here. A
+    // slide toggle beside the row rather than a menu, because the default (plain chat)
+    // should cost one tap.
     var devMode by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<SessionInfo?>(null) }
     // Expansion is the user's own state, kept in the store so the drawer opens the way it
@@ -365,7 +415,7 @@ fun DrawerChats(cm: ConnectionManager, onOpen: () -> Unit, onOpenProject: (Strin
         }
         if (!searching) item {
             // One row rather than a two-item menu: a plain chat is the common case, so the tap
-            // makes it and the kind is a switch you set first. A menu charged two taps for the
+            // makes it and the kind is a toggle you set first. A menu charged two taps for the
             // default and buried the dev option where nobody looked twice.
             Row(Modifier.fillMaxWidth().clickable {
                     // A dev chat's mode is written at session/new and cannot be changed after,
@@ -389,13 +439,8 @@ fun DrawerChats(cm: ConnectionManager, onOpen: () -> Unit, onOpenProject: (Strin
                 Text(if (devMode) "New dev chat" else "New chat",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.outline, modifier = Modifier.weight(1f))
-                // Its own target: flipping the switch must not also create the chat the row makes.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dev", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline)
-                    Spacer(Modifier.width(4.dp))
-                    Switch(checked = devMode, onCheckedChange = { devMode = it })
-                }
+                // Its own target: flipping the toggle must not also create the chat the row makes.
+                NewChatKindToggle(devMode, onDevModeChange = { devMode = it })
             }
         }
         // Remote (roam peer) sessions no longer render here — the Roam tab owns them.
