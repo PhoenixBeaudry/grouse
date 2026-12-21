@@ -6,6 +6,13 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — an explicit connection port survives a restart
+
+- **Android:** saving port **3284** (or **3285**) was rewritten back to **443** on every
+  cold start: two legacy port migrations in `SecureStore`'s `init` ran unconditionally,
+  not once, so the next launch reset the saved value and connection attempts hit 443.
+  The migrations are gone; `443` remains only the fallback for an unset port and an
+  explicit value is returned verbatim. (gh#100)
 ### Fixed — recipe editing picks a model instead of typing one
 
 - **Android and Linux desktop:** editing a recipe's model now offers the selected
