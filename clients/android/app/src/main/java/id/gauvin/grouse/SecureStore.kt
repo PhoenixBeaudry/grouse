@@ -44,6 +44,12 @@ internal fun isUnrecoverableKeysetFailure(error: Throwable): Boolean {
     return false
 }
 
+/** The port the app connects to when prefs hold [stored]. Explicit values (including
+ *  3284/3285) are returned verbatim; only an absent value falls back to the wss default.
+ *  Kept as a pure rule so the "saved port is never rewritten" contract is unit-tested
+ *  without Android prefs (grouse#100). */
+internal fun portOrDefault(stored: String?): String = stored ?: "443"
+
 /**
  * Persisted app state. Non-secret config lives in plain SharedPreferences; the X-Secret-Key
  * (which can drive an RCE-capable agent) lives in Keystore-backed EncryptedSharedPreferences.
@@ -105,14 +111,11 @@ class SecureStore(context: Context) {
             secure.edit().putString("push_endpoint", legacyEndpoint).apply()
         }
         if (legacyEndpoint != null) cfg.edit().remove("push_endpoint").apply()
-        // Move off the ACP-only server (:3285) to the full agent server (:3284) which also
-        // serves ACP and exposes the extension API.
-        if (cfg.getString("port", null) == "3285") cfg.edit().putString("port", "3284").apply()
-        // 3284 was the PLAIN-goose port; this client is TLS-only (wss), so nothing on 3284
-        // was ever reachable through it. A saved 3284 is the failed "no port" default from
-        // an earlier build — move it to the wss default (443), which is what the empty-port
-        // setup actually needs (goose.gauvin.id only forwards 443).
-        if (cfg.getString("port", null) == "3284") cfg.edit().putString("port", "443").apply()
+        // The port is USER STATE and is never rewritten on startup (grouse#100). The old
+        // 3285 -> 3284 -> 443 rewrites ran on every launch, so an explicitly saved 3284
+        // (goose serve --tls's own default) or 3285 was reset to 443 on every cold start
+        // and the app looped on connection refused. The 443 fallback is in `port`'s getter
+        // only, so an unset value still gets the hosted wss default.
         // The per-provider known_models cache is GONE (2026-07-25). Models are fetched live
         // from the server on every connect and held in memory only -- see
         // ConnectionManager's supportedModels handling. Two one-time migrations used to live
@@ -149,10 +152,10 @@ class SecureStore(context: Context) {
         set(v) = cfg.edit().putString("host", v).apply()
 
     var port: String
-        // The app is TLS-only; 443 is the wss default and the reachable port on a
-        // MagicDNS name. 3284 is the PLAIN goose port — TLS to it never succeeds,
-        // and defaulting to it broke "host + key, no port" setups.
-        get() = cfg.getString("port", "443") ?: "443"
+        // 443 is the wss default for the hosted setup (goose.gauvin.id forwards 443). It is
+        // ONLY the default: 3284 is a valid explicit TLS port (`goose serve --tls` uses it),
+        // so whatever is stored — 3284, 3285, or anything else — comes back verbatim.
+        get() = portOrDefault(cfg.getString("port", null))
         set(v) = cfg.edit().putString("port", v).apply()
 
     var dynamicColor: Boolean
