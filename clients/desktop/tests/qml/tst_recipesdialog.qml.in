@@ -66,6 +66,31 @@ TestCase {
         verify(providerValues.indexOf("meta") >= 0)
         compare(dlg.providerPicker.currentValue, "meta")
 
+        // The provider inventory feeds the model combo: the active provider ("meta")
+        // also carries the config model choices and the live-fetched id.
+        verify(modelValues.indexOf("m2") >= 0)
+        verify(modelValues.indexOf("gpt") >= 0)
+        verify(modelValues.indexOf("m-live") >= 0)
+
+        // Switching the recipe's provider rebuilds the model list from THAT provider's
+        // inventory: no meta-model, no config model, no live id from the old provider.
+        const openaiIdx = providerValues.indexOf("openai")
+        dlg.providerPicker.currentIndex = openaiIdx
+        dlg.providerPicker.activated(openaiIdx)
+        compare(dlg.selDraftProvider, "openai")
+        const openaiModels = dlg.modelPicker.model.map(c => c.value)
+        verify(openaiModels.indexOf("gpt-5") >= 0)
+        verify(openaiModels.indexOf("o3") >= 0)
+        verify(openaiModels.indexOf("m2") < 0)
+        verify(openaiModels.indexOf("gpt") < 0)
+        verify(openaiModels.indexOf("m-live") < 0)
+
+        // Picking from the model combo updates the recipe draft (Save reads it).
+        const o3Idx = openaiModels.indexOf("o3")
+        dlg.modelPicker.currentIndex = o3Idx
+        dlg.modelPicker.activated(o3Idx)
+        compare(dlg.selDraftModel, "o3")
+
         // Prompt/Instructions were pushed (not left stale/empty).
         compare(dlg.promptEditor.text, "hi")
         compare(dlg.instructionsEditor.text, "be brief")

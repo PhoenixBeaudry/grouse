@@ -74,7 +74,8 @@ Controls.Dialog {
     onOpened: {
         dialog.discardRequested = false
         Mgr.refreshRecipes()
-        Mgr.refreshProviders()
+        // Inventory AND the active provider's live model list (grouse#93).
+        Mgr.refreshModelCatalog()
     }
     onClosed: {
         if (dialog.dirty && !dialog.discardRequested)
@@ -93,6 +94,10 @@ Controls.Dialog {
         }
         // Config choices (provider/model lists) arrive with the connection.
         function onConfigChanged() { dialog.pushPins() }
+        // The provider inventory carries each provider's models; the active provider's
+        // live-fetched list arrives separately. Both feed the model combo.
+        function onProvidersChanged() { if (dialog.visible) dialog.pushPins() }
+        function onSupportedModelsChanged() { if (dialog.visible) dialog.pushPins() }
     }
 
     function entryForId(id) {
@@ -145,12 +150,18 @@ Controls.Dialog {
         // The draft pick wins over the saved pin, and both the model and the
         // currentIndex must be built from it — an unconfigured draft provider
         // would otherwise be filtered out and the index would fall back to 0.
-        const pinProvider = dialog.selDraftProvider || dialog.selOrigProvider
+        // The draft is authoritative once pushDetail seeded it: "" is the real
+        // "server default" choice, so falling back to orig would revert a blank pick.
+        const pinProvider = dialog.selDraftProvider
         providerCombo.model = dialog.pinChoices("provider", pinProvider)
         providerCombo.currentIndex = valueIndex(providerCombo.model, pinProvider)
-        modelCombo.model = dialog.pinChoices("model", dialog.selOrigModel)
-        modelCombo.currentIndex = valueIndex(modelCombo.model,
-                                            dialog.selDraftModel || dialog.selOrigModel)
+        // The model list belongs to the provider above; with no provider pin, use the
+        // active chat provider (the server default), never another provider's models.
+        const provOpt = dialog.findOption("provider")
+        const modelProvider = pinProvider || (provOpt ? provOpt.currentValue : "")
+        const pinModel = dialog.selDraftModel
+        modelCombo.model = dialog.modelChoicesFor(modelProvider, pinModel)
+        modelCombo.currentIndex = valueIndex(modelCombo.model, pinModel)
     }
 
     // --- cron picker (JS twin of Android's parseCron/buildCron) ---------------
@@ -309,6 +320,38 @@ Controls.Dialog {
         if (pin && !list.some(c => c.value === pin))
             return list.concat([{ value: pin, name: pin }])
         return list
+    }
+
+    // The models a recipe's model combo may offer for `providerId`. The provider
+    // inventory (providers/list) has each provider's own list; the config option and
+    // Mgr.supportedModels are the ACTIVE chat provider's only, so they must not leak
+    // into another provider's list — that mismatch made a picked model unresolvable.
+    function modelChoicesFor(providerId, pin) {
+        const out = [{ value: "", name: qsTr("Server default") }]
+        const seen = { ":": true }
+        function add(value, name) {
+            value = String(value)
+            if (value.length === 0 || seen[":" + value]) return
+            seen[":" + value] = true
+            out.push({ value: value, name: name || value })
+        }
+        const inv = Mgr.providerInventory || []
+        for (let i = 0; i < inv.length; i++) {
+            if (inv[i].id !== providerId) continue
+            const ms = inv[i].models || []
+            for (let j = 0; j < ms.length; j++) add(ms[j], null)
+        }
+        const provOpt = findOption("provider")
+        const active = provOpt ? provOpt.currentValue : ""
+        if (providerId === active) {
+            const o = findOption("model")
+            const cs = o && o.choices ? o.choices : []
+            for (let i = 0; i < cs.length; i++) add(cs[i].value, cs[i].name || cs[i].value)
+            const live = Mgr.supportedModels || []
+            for (let i = 0; i < live.length; i++) add(live[i], null)
+        }
+        if (pin) add(pin, pin)
+        return out
     }
 
     contentItem: RowLayout {
@@ -644,7 +687,11 @@ Controls.Dialog {
                         valueRole: "value"
                         Controls.ToolTip.visible: hovered
                         Controls.ToolTip.text: qsTr("Provider pinned to this recipe")
-                        onActivated: dialog.selDraftProvider = currentValue
+                        onActivated: {
+                            dialog.selDraftProvider = currentValue
+                            // Rebuild the model list from THIS provider's inventory.
+                            dialog.pushPins()
+                        }
                     }
                     Controls.ComboBox {
                         id: modelCombo

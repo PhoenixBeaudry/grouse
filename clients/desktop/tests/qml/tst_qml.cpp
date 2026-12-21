@@ -21,6 +21,8 @@ class FakeGoose : public QObject
     Q_PROPERTY(QVariantList recipes READ recipes NOTIFY recipesChanged)
     Q_PROPERTY(QVariantList schedules READ schedules NOTIFY schedulesChanged)
     Q_PROPERTY(QVariantList config READ config NOTIFY configChanged)
+    Q_PROPERTY(QVariantList providerInventory READ providerInventory NOTIFY providersChanged)
+    Q_PROPERTY(QVariantList supportedModels READ supportedModels NOTIFY supportedModelsChanged)
     Q_PROPERTY(int refreshCount READ refreshCount NOTIFY refreshCountChanged)
     Q_PROPERTY(QString lastCall READ lastCall NOTIFY lastCallChanged)
     // My Day (CONTRACT §3.6). The page groups and paints these; the real formatters
@@ -90,6 +92,33 @@ public:
         model[QStringLiteral("choices")] = modelChoices;
         m_config << model;
 
+        // Provider inventory (providers/list): each provider's own model list. The config
+        // rows above are only the active provider's (and the fixture's active is "meta").
+        QVariantMap openaiInv;
+        openaiInv[QStringLiteral("id")] = QStringLiteral("openai");
+        openaiInv[QStringLiteral("name")] = QStringLiteral("OpenAI");
+        openaiInv[QStringLiteral("configured")] = true;
+        openaiInv[QStringLiteral("hasCredentials")] = true;
+        openaiInv[QStringLiteral("models")] = QStringList{
+            QStringLiteral("gpt-5"), QStringLiteral("o3")};
+        m_providerInventory << openaiInv;
+        QVariantMap anthropicInv;
+        anthropicInv[QStringLiteral("id")] = QStringLiteral("anthropic");
+        anthropicInv[QStringLiteral("name")] = QStringLiteral("Anthropic");
+        anthropicInv[QStringLiteral("configured")] = false;
+        anthropicInv[QStringLiteral("hasCredentials")] = true;
+        anthropicInv[QStringLiteral("models")] = QStringList{QStringLiteral("claude")};
+        m_providerInventory << anthropicInv;
+        QVariantMap metaInv;
+        metaInv[QStringLiteral("id")] = QStringLiteral("meta");
+        metaInv[QStringLiteral("name")] = QStringLiteral("Meta");
+        metaInv[QStringLiteral("configured")] = false;
+        metaInv[QStringLiteral("hasCredentials")] = true;
+        metaInv[QStringLiteral("models")] = QStringList{
+            QStringLiteral("m1"), QStringLiteral("m2")};
+        m_providerInventory << metaInv;
+        m_supportedModels << QStringLiteral("m-live");
+
         setMyDay();
     }
 
@@ -154,6 +183,8 @@ public:
     QVariantList recipes() const { return m_recipes; }
     QVariantList schedules() const { return m_schedules; }
     QVariantList config() const { return m_config; }
+    QVariantList providerInventory() const { return m_providerInventory; }
+    QVariantList supportedModels() const { return m_supportedModels; }
     int refreshCount() const { return m_refreshCount; }
     QString lastCall() const { return m_lastCall; }
 
@@ -236,6 +267,8 @@ signals:
     void recipesChanged();
     void schedulesChanged();
     void configChanged();
+    void providersChanged();
+    void supportedModelsChanged();
     void refreshCountChanged();
     void lastCallChanged();
 
@@ -244,6 +277,8 @@ private:
     QVariantList m_recipes;
     QVariantList m_schedules;
     QVariantList m_config;
+    QVariantList m_providerInventory;
+    QVariantList m_supportedModels;
     QVariantList m_myDayOpen;
     QVariantList m_myDayDone;
     QVariantList m_myDayHanded;
