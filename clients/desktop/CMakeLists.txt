@@ -104,6 +104,7 @@ qt_add_resources(grouse-desktop "app"
         ui/ContextRing.qml
         ui/icons/dev-mode-symbolic.svg
         ui/icons/chat-symbolic.svg
+        ui/SlidingIconToggle.qml
         ui/ChartBubble.qml
         ui/AttachmentCard.qml
         ui/FileCard.qml

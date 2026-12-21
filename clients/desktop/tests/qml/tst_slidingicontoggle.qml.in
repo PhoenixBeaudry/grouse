@@ -1,0 +1,83 @@
+import QtQuick
+import QtTest
+import QtQuick.Controls as Controls
+import "@TOGGLE_UI_URL@"
+
+// The New chat kind's slide toggle. The rule worth pinning: chat is the resting
+// (left, unchecked) position, the thumb moves to the right for dev, and a click
+// flips the state and emits toggled — the sidebar wires that one-way back to
+// newChatDevMode, so a broken emit would leave the switch visually stuck.
+TestCase {
+    id: tc
+    name: "SlidingIconToggle"
+    when: windowShown
+    property string uiUrl: "@TOGGLE_UI_URL@"
+
+    Component {
+        id: windowComp
+        Controls.ApplicationWindow {
+            id: win
+            width: 200
+            height: 100
+            visible: true
+            property alias toggleRef: toggle
+            property bool lastDev: false
+
+            SlidingIconToggle {
+                id: toggle
+                anchors.centerIn: parent
+                width: implicitWidth
+                height: implicitHeight
+                offIconSource: tc.uiUrl + "/icons/chat-symbolic.svg"
+                onIconSource: tc.uiUrl + "/icons/dev-mode-symbolic.svg"
+                accessibleName: "Dev chat"
+                onToggled: win.lastDev = checked
+            }
+        }
+    }
+
+    function openWindow() {
+        const w = createTemporaryObject(windowComp, null)
+        verify(w)
+        wait(50)
+        verify(w.toggleRef)
+        return w
+    }
+
+    function test_defaultsToChatOnTheLeft() {
+        const w = openWindow()
+        const t = w.toggleRef
+        compare(t.checked, false, "the toggle must default to chat")
+        compare(t.implicitWidth, 58)
+        compare(t.implicitHeight, 30)
+        const thumb = findChild(t, "slidingToggleThumb")
+        verify(thumb !== null, "the toggle has no thumb")
+        compare(thumb.x, 2)
+    }
+
+    function test_clickSlidesToDevAndBack() {
+        const w = openWindow()
+        const t = w.toggleRef
+        const thumb = findChild(t, "slidingToggleThumb")
+        verify(thumb !== null)
+
+        mouseClick(t)
+        tryCompare(t, "checked", true)
+        tryCompare(thumb, "x", 30)
+        compare(w.lastDev, true)
+
+        mouseClick(t)
+        tryCompare(t, "checked", false)
+        tryCompare(thumb, "x", 2)
+        compare(w.lastDev, false)
+    }
+
+    function test_externalStateMovesTheThumb() {
+        const w = openWindow()
+        const t = w.toggleRef
+        const thumb = findChild(t, "slidingToggleThumb")
+        verify(thumb !== null)
+        t.checked = true
+        tryCompare(thumb, "x", 30)
+    }
+}

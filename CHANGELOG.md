@@ -6,6 +6,12 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — the New chat kind is a chat/dev slide toggle
+
+- **Android and Linux desktop:** the New chat row's **Dev** label and stock Switch are
+  now a two-icon slide toggle: a chat glyph on the left (the default) and the dev `</>`
+  glyph on the right, with the thumb sliding between the selected side. The row still
+  says which kind of chat a tap creates and still resets to plain chat afterwards.
 ### Fixed — a fresh desktop lists its chats, and a delegate keeps its own row
 
 - **Linux desktop:** a fresh install's chat list was empty until some other session
