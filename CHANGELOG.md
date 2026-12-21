@@ -6,6 +6,14 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — recipe editing picks a model instead of typing one
+
+- **Android and Linux desktop:** editing a recipe's model now offers the selected
+  provider's models from goose's provider inventory instead of only a free-text field
+  (Android) or the active chat provider's list (desktop). The picker's provider chips
+  switch the list, picking a model pins that provider alongside it, `Server default`
+  clears the model pin, and Android keeps a `Custom model…` escape hatch for ids goose
+  has not listed.
 ### Changed — the New chat kind is a chat/dev slide toggle
 
 - **Android and Linux desktop:** the New chat row's **Dev** label and stock Switch are

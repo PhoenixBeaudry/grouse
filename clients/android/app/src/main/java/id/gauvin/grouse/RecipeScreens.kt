@@ -18,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Delete
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -334,10 +337,21 @@ fun RecipeScreen(cm: ConnectionManager, nav: NavController, recipeId: String, on
             SettingsSection("Model") {
                 var model by remember(r.id, r.model) { mutableStateOf(r.model.orEmpty()) }
                 var provider by remember(r.id, r.provider) { mutableStateOf(r.provider.orEmpty()) }
-                OutlinedTextField(model, { model = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.model_title)) },
-                    placeholder = { Text(stringResource(R.string.blank_server_default)) },
-                    modifier = Modifier.fillMaxWidth())
+                var showModelPicker by remember { mutableStateOf(false) }
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(model, {}, singleLine = true, readOnly = true,
+                        label = { Text(stringResource(R.string.model_title)) },
+                        placeholder = { Text(stringResource(R.string.blank_server_default)) },
+                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown,
+                            contentDescription = "pick model") },
+                        modifier = Modifier.fillMaxWidth())
+                    // Read-only: a tap opens the model picker instead of the keyboard. The
+                    // sheet's Custom model… entry still takes any id goose has not listed.
+                    Box(Modifier.matchParentSize().clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null, onClickLabel = "Choose model",
+                        role = Role.Button) { showModelPicker = true })
+                }
                 var open by remember { mutableStateOf(false) }
                 LaunchedEffect(open) { if (open) cm.refreshProviders() }
                 Box {
@@ -360,6 +374,11 @@ fun RecipeScreen(cm: ConnectionManager, nav: NavController, recipeId: String, on
                         }
                     }
                 }
+                if (showModelPicker) RecipeModelSheet(
+                    cm = cm, provider = provider, model = model,
+                    onPick = { p, m -> provider = p; model = m },
+                    onDismiss = { showModelPicker = false },
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(
                         enabled = model != r.model.orEmpty() || provider != r.provider.orEmpty(),
@@ -467,6 +486,185 @@ fun RecipeScreen(cm: ConnectionManager, nav: NavController, recipeId: String, on
     }
 }
 
+
+/** Model ids a recipe's model picker may offer for [provider]: the provider inventory's
+ *  list (goose's providers/list), plus — only when the picked provider is the chat's active
+ *  provider — the config option's models and the live-fetched ids. Another provider's
+ *  models must never leak into the list: that mismatch is what makes a recipe's saved
+ *  model id unresolvable. Pure so the rule is testable without a Context. */
+internal fun recipeModelChoices(
+    provider: String,
+    providers: List<ProviderInfo>,
+    config: List<ConfigOption>,
+    knownModels: Set<String>,
+): List<String> {
+    if (provider.isBlank()) return emptyList()
+    val active = config.firstOrNull { it.id == "provider" }?.currentValue.orEmpty()
+    val out = LinkedHashSet<String>()
+    providers.firstOrNull { it.id == provider }?.models?.let { out.addAll(it) }
+    if (provider == active) {
+        config.firstOrNull { it.id == "model" }?.choices?.forEach { out.add(it.value) }
+        out.addAll(knownModels)
+    }
+    return out.toList()
+}
+
+/** The recipe editor's model picker: the same provider-chip + list shape as the chat and
+ *  advisor model pickers, but choices land in the editor's draft (Save model writes the
+ *  recipe) instead of being sent as a config write. The list is the selected provider's
+ *  own model inventory — the old screen only had a free-text field, so a model the server
+ *  already knew still had to be typed by name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecipeModelSheet(
+    cm: ConnectionManager,
+    provider: String,
+    model: String,
+    onPick: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    LaunchedEffect(Unit) { cm.refreshModelSheet() }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        val config = cm.config.value
+        val activeProvider = config.firstOrNull { it.id == "provider" }?.currentValue.orEmpty()
+        val modelLabels = config.firstOrNull { it.id == "model" }?.choices
+            ?.associate { it.value to it.label }.orEmpty()
+        // A blank recipe provider means the server default; show the active chat provider's
+        // inventory in that case. Chips let the user look at any usable provider, and a
+        // model tap pins that provider with it so the pair always agrees.
+        var browsing by remember(provider, activeProvider) {
+            mutableStateOf(provider.ifBlank { activeProvider })
+        }
+        var query by remember { mutableStateOf("") }
+        var showCustom by remember { mutableStateOf(false) }
+        val usable = cm.providerChoices(provider)
+        val providerIds = if (browsing.isNotBlank() && browsing !in usable) usable + browsing
+                          else usable
+        val providerNames = cm.providers.value.associate { it.id to it.name }
+        val models = recipeModelChoices(browsing, cm.providers.value, config, cm.knownModels.value)
+        fun labelOf(m: String) = if (browsing == activeProvider) modelLabels[m] ?: m else m
+        val shown = models.filter {
+            query.isBlank() || it.contains(query, true) || labelOf(it).contains(query, true)
+        }
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text(stringResource(R.string.model_title), style = MaterialTheme.typography.titleLarge)
+            val current = when {
+                model.isNotBlank() -> listOf(provider, model).filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                provider.isNotBlank() -> "$provider · server default model"
+                else -> "Server default"
+            }
+            Text(
+                current, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+
+            // Empty model is a real value for a recipe (no pin -> server default), unlike
+            // the chat picker where the old "current" literal was an invalid model id.
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    onPick(provider, ""); onDismiss()
+                }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("Server default", style = MaterialTheme.typography.bodyLarge)
+                    Text("No model pin — the recipe uses the server default",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+
+            if (providerIds.isEmpty()) {
+                Text("Reading providers…", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    providerIds.forEach { id ->
+                        FilterChip(
+                            selected = id == browsing,
+                            onClick = { browsing = id },
+                            label = { Text(providerNames[id] ?: id) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    query, { query = it }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    placeholder = { Text("Search models") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                items(shown, key = { it }) { m ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            onPick(browsing, m); onDismiss()
+                        }.padding(vertical = 10.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(labelOf(m), Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (m == model) Icon(Icons.Filled.Check,
+                            contentDescription = "current",
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                if (shown.isEmpty()) item(key = "empty") {
+                    Text(
+                        when {
+                            browsing.isBlank() -> "Pick a provider to see its models"
+                            query.isNotBlank() -> "No models match “$query”"
+                            else -> "No models reported for this provider"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+                // Same escape hatch as the chat and advisor pickers: an id goose has not
+                // listed still has to be pinnable (and is how an existing pin is edited).
+                item(key = "custom") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { showCustom = true }
+                            .padding(vertical = 10.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.custom_model_menu),
+                            style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
+        if (showCustom) CustomModelDialog(
+            initial = model,
+            onConfirm = { v ->
+                showCustom = false
+                if (v.isNotBlank()) { onPick(browsing, v); onDismiss() }
+            },
+            onDismiss = { showCustom = false },
+        )
+    }
+}
 
 /** One model consumer, rendered the same way for every one of them: an optional on/off, a
  *  provider, and a model.
