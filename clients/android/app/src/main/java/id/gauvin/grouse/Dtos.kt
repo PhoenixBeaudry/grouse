@@ -18,8 +18,9 @@ import kotlinx.serialization.json.put
  * translation is mechanical.
  */
 
-/** A selectable value inside a [ConfigOption] (goose "select" config). */
-data class Choice(val value: String, val label: String)
+/** A selectable value inside a [ConfigOption] (goose "select" config) or an
+ *  elicitation form's oneOf options; `description` is optional explanatory text. */
+data class Choice(val value: String, val label: String, val description: String = "")
 
 /** One goose session config knob — provider / model / mode / thinking_effort. */
 data class ConfigOption(

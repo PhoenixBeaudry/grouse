@@ -262,5 +262,6 @@ excluded = 35
 | `ui.chat-unread-dot` | yes: ConnectionManager.kt#hasNew = it.hasNew | excluded: the desktop announces an idle chat's activity with a window notification instead of a sidebar dot (Mgr.fireEvent), and its session model carries no unread role |
 | `ui.roam-key-qr` | yes: RoamScreens.kt#DeviceQr | excluded: the desktop stack has no QR encoder and no camera; the key travels as the card text plus Copy (the same string the QR encodes) |
 | `ui.pending-request-routing` | yes: MainActivity.kt#private fun PendingRequestBanner+ConnectionManager.kt#internal fun requestSurfacesInline | yes: ui/main.qml#function syncPendingRequests+src/manager.cpp#QString Manager::permissionSessionId |
+| `ui.elicitation-description` | yes: ConnectionManager.kt#schema["description"] + ChatScreen.kt#optionDescription | yes: ui/FormDialog.qml#function optionDescription |
 | `ui.side-panel-resize` | excluded: the phone has no docked per-chat side panel; context, tools and activity are separate surfaces there | yes: ui/ChatSidePanel.qml#function adjustedWeights+src/settingsstore.cpp#QVariantMap SettingsStore::panelSectionWeights |
 | `ui.pane-width-memory` | excluded: the phone's sessions live in a full-width drawer with no resizable pane to remember | yes: ui/main.qml#Mgr.setSidebarWidth+ui/ChatPage.qml#Mgr.setSidePanelWidth |

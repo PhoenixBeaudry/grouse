@@ -994,6 +994,23 @@ void TstManager::formQueueKeepsEachRequestAndOwner()
     QVERIFY(mgr.pendingForm().toMap().isEmpty());
     mgr.answerFormFor(QStringLiteral("form-2"), QVariantMap{}, QStringLiteral("accept"));
     QVERIFY(mgr.pendingForm().toMap().isEmpty());
+
+    // Form descriptions and per-option descriptions ride through for the dialog (grouse#103).
+    mgr.coreOnElicitation(QStringLiteral(R"({"kind":"main","label":""})"),
+                          QStringLiteral("form-3"),
+                          QStringLiteral(R"({"title":"Question","description":"Which color?","properties":{"choice":{"type":"string","title":"Your answer","oneOf":[{"const":"Red","title":"Red","description":"Warm"},{"const":"Blue","title":"Blue"}]}},"required":["choice"]})"),
+                          QStringLiteral("s1"));
+    const QVariantMap pick = mgr.pendingForm().toMap();
+    QCOMPARE(pick.value(QStringLiteral("message")).toString(), QStringLiteral("Which color?"));
+    QCOMPARE(pick.value(QStringLiteral("sessionId")).toString(), QStringLiteral("s1"));
+    const QVariantList pickFields = pick.value(QStringLiteral("fields")).toList();
+    QCOMPARE(pickFields.size(), 1);
+    const QVariantList pickOptions = pickFields.first().toMap().value(QStringLiteral("options")).toList();
+    QCOMPARE(pickOptions.size(), 2);
+    QCOMPARE(pickOptions.first().toMap().value(QStringLiteral("description")).toString(),
+             QStringLiteral("Warm"));
+    mgr.answerFormFor(QStringLiteral("form-3"), QVariantMap{{QStringLiteral("choice"), QStringLiteral("Blue")}},
+                      QStringLiteral("accept"));
 }
 
 /** Card pins are pure-formatted, and a refusal becomes one actionable dialog. */

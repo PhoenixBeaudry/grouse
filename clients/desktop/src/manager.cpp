@@ -2442,7 +2442,8 @@ void Manager::coreOnElicitation(const QString &owner, const QString &requestId,
             const QString v = eo.value("const").toString();
             if (!v.isEmpty())
                 options << QVariantMap{{"value", v},
-                                       {"label", eo.value("title").toString(v)}};
+                                       {"label", eo.value("title").toString(v)},
+                                       {"description", eo.value("description").toString()}};
         }
         if (options.isEmpty())
             for (const auto &el : f.value("enum").toArray()) {
