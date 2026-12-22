@@ -156,6 +156,51 @@ void SettingsStore::setSidebarCollapsed(const QStringList &sections)
 {
     m_store.setValue(QStringLiteral("sidebar_collapsed"), sections);
 }
+int SettingsStore::sidebarWidth() const
+{
+    const int v = m_store.value(QStringLiteral("sidebar_width"), SIDEBAR_WIDTH_DEFAULT).toInt();
+    return qBound(SIDEBAR_WIDTH_MIN, v, SIDEBAR_WIDTH_MAX);
+}
+void SettingsStore::setSidebarWidth(int width)
+{
+    m_store.setValue(QStringLiteral("sidebar_width"),
+                     qBound(SIDEBAR_WIDTH_MIN, width, SIDEBAR_WIDTH_MAX));
+}
+int SettingsStore::sidePanelWidth() const
+{
+    const int v = m_store.value(QStringLiteral("side_panel_width"), SIDE_PANEL_WIDTH_DEFAULT).toInt();
+    return qBound(SIDE_PANEL_WIDTH_MIN, v, SIDE_PANEL_WIDTH_MAX);
+}
+void SettingsStore::setSidePanelWidth(int width)
+{
+    m_store.setValue(QStringLiteral("side_panel_width"),
+                     qBound(SIDE_PANEL_WIDTH_MIN, width, SIDE_PANEL_WIDTH_MAX));
+}
+QVariantMap SettingsStore::panelSectionWeights() const
+{
+    const QVariantMap stored = m_store.value(QStringLiteral("panel_section_weights")).toMap();
+    auto weight = [&stored](const QString &key) {
+        bool ok = false;
+        double v = stored.value(key, 1.0).toDouble(&ok);
+        if (!ok || v <= 0.0) v = 1.0;
+        return qBound(0.05, v, 20.0);
+    };
+    return {{QStringLiteral("context"), weight(QStringLiteral("context"))},
+            {QStringLiteral("tools"), weight(QStringLiteral("tools"))},
+            {QStringLiteral("activity"), weight(QStringLiteral("activity"))}};
+}
+void SettingsStore::setPanelSectionWeights(const QVariantMap &weights)
+{
+    QVariantMap clean;
+    for (const QString &key : {QStringLiteral("context"), QStringLiteral("tools"),
+                               QStringLiteral("activity")}) {
+        bool ok = false;
+        double v = weights.value(key, 1.0).toDouble(&ok);
+        if (!ok || v <= 0.0) v = 1.0;
+        clean.insert(key, qBound(0.05, v, 20.0));
+    }
+    m_store.setValue(QStringLiteral("panel_section_weights"), clean);
+}
 QString SettingsStore::roamIdentity() const
 {
     return m_store.value(QStringLiteral("roam_identity")).toString();

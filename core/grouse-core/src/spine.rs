@@ -77,7 +77,7 @@ pub use responders::{
 };
 #[allow(unused_imports)]
 pub(crate) use responders::{
-    dispatch_custom_notification, install_alert_hook, park_server_request,
+    dispatch_custom_notification, install_alert_hook,
     park_server_request_on, register_permission_answer, register_permission_answer_for,
     request_id_from_params, respond_permission, unregister_permission_answer,
     unregister_permission_answer_owned, ParkedPermission, PermissionAnswer, PermissionReject,

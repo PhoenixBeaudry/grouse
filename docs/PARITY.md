@@ -85,7 +85,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 33
+excluded = 35
 
 | surface | android | desktop |
 |---|---|---|
@@ -261,3 +261,6 @@ excluded = 33
 | `ui.assistant-briefing-health` | yes: ChatTopBar.kt#briefingHealthy | excluded: the dot reads the PHONE's own record of briefings it received by push; the desktop receives no push from the assistant scheduler, so it has no age to draw — a made-up green would be worse than none |
 | `ui.chat-unread-dot` | yes: ConnectionManager.kt#hasNew = it.hasNew | excluded: the desktop announces an idle chat's activity with a window notification instead of a sidebar dot (Mgr.fireEvent), and its session model carries no unread role |
 | `ui.roam-key-qr` | yes: RoamScreens.kt#DeviceQr | excluded: the desktop stack has no QR encoder and no camera; the key travels as the card text plus Copy (the same string the QR encodes) |
+| `ui.pending-request-routing` | yes: MainActivity.kt#private fun PendingRequestBanner+ConnectionManager.kt#internal fun requestSurfacesInline | yes: ui/main.qml#function syncPendingRequests+src/manager.cpp#QString Manager::permissionSessionId |
+| `ui.side-panel-resize` | excluded: the phone has no docked per-chat side panel; context, tools and activity are separate surfaces there | yes: ui/ChatSidePanel.qml#function adjustedWeights+src/settingsstore.cpp#QVariantMap SettingsStore::panelSectionWeights |
+| `ui.pane-width-memory` | excluded: the phone's sessions live in a full-width drawer with no resizable pane to remember | yes: ui/main.qml#Mgr.setSidebarWidth+ui/ChatPage.qml#Mgr.setSidePanelWidth |

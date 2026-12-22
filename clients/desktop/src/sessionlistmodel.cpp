@@ -105,15 +105,13 @@ QList<QVariantMap> SessionListModel::computeRows() const
 {
     QList<QVariantMap> rows;
 
-    // Group sessions by section, preserving their order (already recency-sorted
-    // by the server, but sort again to be safe). The section key is derived here
-    // rather than stamped into m_sessions so a recompute stays side-effect free.
+    // Group LOCAL sessions by section, preserving their order (already recency-sorted
+    // by the server, but sort again to be safe). Roam peers' sessions ride the core's
+    // merged session list but belong to the Roam tab only (grouse#108; Android's drawer
+    // filters them the same way) — they must never render in the Main chats list.
     auto sectionOf = [](const QVariant &v) {
         const QVariantMap m = v.toMap();
-        const QString peer = m.value("peer").toString();
         const QString proj = m.value("projectId").toString();
-        if (!peer.isEmpty())
-            return QStringLiteral("peer:") + peer;
         if (!proj.isEmpty())
             return QStringLiteral("proj:") + proj;
         return QStringLiteral("chats");
@@ -139,6 +137,8 @@ QList<QVariantMap> SessionListModel::computeRows() const
 
     QHash<QString, QList<QVariant>> groups;
     for (const auto &v : std::as_const(m_sessions)) {
+        if (!v.toMap().value(QStringLiteral("peer")).toString().isEmpty())
+            continue;   // roam peer session: Roam tab's world, not Main's
         const QString key = sectionOf(v);
         if (key.isEmpty() || !matches(v))
             continue;
@@ -227,20 +227,10 @@ QList<QVariantMap> SessionListModel::computeRows() const
             rows << s.toMap();
     };
 
-    // Unfiled "Chats", then remote peers alphabetically.
+    // Unfiled "Chats". Remote peers are deliberately absent (grouse#108).
     if (groups.contains(QStringLiteral("chats")))
         emitSection(QStringLiteral("chats"), QStringLiteral("Chats"),
                     groups.value(QStringLiteral("chats")));
-
-    QStringList peerSections = groups.keys();
-    peerSections.erase(std::remove_if(peerSections.begin(), peerSections.end(),
-                                      [](const QString &k) {
-                                          return !k.startsWith(QLatin1String("peer:"));
-                                      }),
-                       peerSections.end());
-    std::sort(peerSections.begin(), peerSections.end());
-    for (const QString &key : peerSections)
-        emitSection(key, key.mid(5), groups.value(key));
 
     return rows;
 }

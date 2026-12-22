@@ -6,6 +6,34 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — approvals and forms surface in their own chat
+
+- **Android and Linux desktop:** a tool-approval request or an elicitation form
+  opened over whichever chat was on screen, giving no context for what was being
+  approved. Now a request for the chat you are looking at opens its sheet/dialog
+  as before, while a request raised elsewhere appears as a compact top banner
+  naming that chat ("Approval needed in … — Review"). Review opens the owning chat
+  and its prompt there; dismissing the banner leaves the request queued so opening
+  the chat later still surfaces it. Recipe parameters (raised from the catalog,
+  not a chat) keep their global sheet. The core now carries the owning display
+  session id on every elicitation (ABI 31) so prompts can be routed.
+  (gh#104)
+### Fixed — Roam chats stay out of the desktop Main list
+
+- **Linux desktop:** after dialing a Roam endpoint its chats appeared under the
+  Main sidebar tab in `peer:` groups; the Main list now shows local sessions only,
+  matching Android's drawer. Roam chats remain in the Roam tab (gh#108).
+### Fixed — desktop side panel scroll bar, resizable sections, saved pane widths
+
+- **Linux desktop:** the Tools/Activity scroll bars were clipped at the panel edge
+  (`ScrollBar.vertical` now anchors to the list's right edge like the other lists)
+  (gh#105).
+- **Linux desktop:** Context, Tools and Activity can now be resized up/down by
+  dragging the dividers between them; the split is remembered across restarts as
+  relative weights (gh#106).
+- **Linux desktop:** the left sidebar width and the transcript ↔ side-panel width
+  are persisted across restarts instead of snapping back to their defaults
+  (gh#107).
 ### Fixed — an explicit connection port survives a restart
 
 - **Android:** saving port **3284** (or **3285**) was rewritten back to **443** on every

@@ -53,6 +53,15 @@ final class UnstableListener: GrouseUnstableListener, @unchecked Sendable {
         onMain { $0.handleElicitation(owner: text, requestId: requestId, schema: schema) }
     }
 
+    func onElicitation(owner: String, requestId: String, schema: String, sessionId: String) {
+        onMain { $0.handleElicitation(owner: owner, requestId: requestId, schema: schema) }
+    }
+
+    func onElicitation(owner: SessionOwner, requestId: String, schema: String, sessionId: String) {
+        let text = Self.ownerText(owner)
+        onMain { $0.handleElicitation(owner: text, requestId: requestId, schema: schema) }
+    }
+
     /// goose's provider inventory, raw JSON (the model picker's configured filter).
     func onProviders(providers: String) {
         onMain { $0.handleProviders(json: providers) }

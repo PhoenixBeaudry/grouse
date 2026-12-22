@@ -77,6 +77,10 @@ configure_file(qml/tst_modelpicker.qml.in
 set(TOGGLE_UI_URL "file://${CMAKE_CURRENT_SOURCE_DIR}/../ui")
 configure_file(qml/tst_slidingicontoggle.qml.in
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_slidingicontoggle.qml @ONLY)
+# ChatSidePanel: the per-chat side panel's saved section weights and drag math (#106).
+set(PANEL_UI_URL "file://${CMAKE_CURRENT_SOURCE_DIR}/../ui")
+configure_file(qml/tst_chatpanel.qml.in
+    ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_chatpanel.qml @ONLY)
 # Plain QML tests pass through unchanged (no placeholders).
 configure_file(qml/tst_combobox.qml
     ${CMAKE_CURRENT_BINARY_DIR}/qml/tst_combobox.qml COPYONLY)

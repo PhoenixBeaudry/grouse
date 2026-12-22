@@ -90,26 +90,6 @@ pub(crate) fn request_id_from_params(kind: PendingRequest, params: &Value, owner
     format!("{wire}:{base}")
 }
 
-/// Owner inferred from a response's params when the calling transport has no
-/// owner-aware seam yet (roam peers call the legacy four-argument parker).
-/// Roam wire params carry bare ids, so this is only a best-effort label; the
-/// reply still routes by the exact request id.
-fn owner_from_params(params: &Value) -> SessionOwner {
-    let session = params
-        .get("sessionId")
-        .or_else(|| params.get("session_id"))
-        .or_else(|| params.get("session"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if let Some(rest) = session.strip_prefix("roam:") {
-        let label = rest.split(':').next().unwrap_or("");
-        if !label.is_empty() {
-            return SessionOwner { kind: "roam".into(), label: label.into() };
-        }
-    }
-    SessionOwner { kind: "main".into(), label: String::new() }
-}
-
 /// Answer exactly one parked server request. An unknown or already-used id
 /// returns `false` and leaves every other responder untouched.
 pub fn answer_request(kind: PendingRequest, request_id: &str, result: Value) -> bool {
@@ -516,16 +496,5 @@ pub(crate) fn park_server_request_on(
     request_id
 }
 
-/// Legacy four-argument seam used by roam peers today. Ownership from the bare
-/// params is best-effort; the exact `(family, request_id)` key is what keeps a
-/// peer from answering or superseding a form from another wire.
-pub(crate) fn park_server_request(
-    kind: PendingRequest,
-    method: &str,
-    params: &Value,
-    responder: Responder<Value>,
-) {
-    let owner = owner_from_params(params);
-    let _ = park_server_request_on(kind, method, params, owner, responder);
-}
+
 

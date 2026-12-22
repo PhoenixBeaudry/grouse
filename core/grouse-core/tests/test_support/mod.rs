@@ -160,7 +160,7 @@ impl GrouseUnstableListener for UnstableRecorder {
     ignored_unstable_callbacks! {
         on_export(_data: String),
         on_recipe_params(_owner: grouse_core::SessionOwner, _request_id: String, _parameters: String),
-        on_elicitation(_owner: grouse_core::SessionOwner, _request_id: String, _schema: String),
+        on_elicitation(_owner: grouse_core::SessionOwner, _request_id: String, _schema: String, _session_id: String),
         on_compaction_status(_message: String),
         on_usage(_used: i64, _size: i64, _cost: f64),
         on_message_usage(_output_tokens: u64, _elapsed_ms: u64, _time_to_first_token_ms: u64, _cost: f64),

@@ -62,6 +62,21 @@ public:
     // Non-property state kept in the same store (sidebar, roam, caches, pins).
     QStringList sidebarCollapsed() const;
     void setSidebarCollapsed(const QStringList &sections);
+    // Pane widths and side-panel section weights (grouse#106/#107): layout state the
+    // user dragged into place, remembered across restarts and clamped on read so a
+    // corrupt or stale value cannot strand a pane.
+    static constexpr int SIDEBAR_WIDTH_DEFAULT = 320;
+    static constexpr int SIDEBAR_WIDTH_MIN = 240;
+    static constexpr int SIDEBAR_WIDTH_MAX = 520;
+    static constexpr int SIDE_PANEL_WIDTH_DEFAULT = 340;
+    static constexpr int SIDE_PANEL_WIDTH_MIN = 260;
+    static constexpr int SIDE_PANEL_WIDTH_MAX = 560;
+    int sidebarWidth() const;
+    void setSidebarWidth(int width);
+    int sidePanelWidth() const;
+    void setSidePanelWidth(int width);
+    QVariantMap panelSectionWeights() const;
+    void setPanelSectionWeights(const QVariantMap &weights);
     QString roamIdentity() const;                 // verbatim, as generated/stored
     QString trimmedRoamIdentity() const;           // used when dialing the core
     void setRoamIdentity(const QString &secret);

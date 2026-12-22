@@ -96,8 +96,26 @@ data class PendingElicitation(
     val requestId: String,
     val event: AcpEvent.Elicitation,
     val owner: String,
+    /** Display chat id the form belongs to (`roam:<peer>:<id>` for a peer); empty
+     *  for recipe parameters (opened from the catalog, not a chat) and for a
+     *  server that did not scope its elicitation. */
+    val sessionId: String = "",
 ) {
-    val ownerLabel: String get() = requestOwnerLabel(owner, null)
+    val ownerLabel: String get() = requestOwnerLabel(owner, sessionId)
+}
+
+/** Whether a pending server request should surface inline in the chat on screen
+ *  (its sheet) rather than as a banner elsewhere. A blank session id keeps the
+ *  old global-sheet behaviour (older core, recipe parameters): there is no chat
+ *  to route to. */
+internal fun requestSurfacesInline(
+    requestSessionId: String?,
+    shownSessionId: String?,
+    onChatRoute: Boolean,
+): Boolean {
+    val sid = requestSessionId?.trim().orEmpty()
+    if (sid.isEmpty()) return true
+    return onChatRoute && sid == shownSessionId
 }
 
 /** Bounded FIFO of pending requests keyed by the server's request id. `mutableStateMapOf`
@@ -758,9 +776,14 @@ class ConnectionManager private constructor(context: Context) {
             val label = owner.label.ifBlank { owner.kind }
             main.post { this@ConnectionManager.onRecipeParams(label, requestId, parameters) }
         }
-        override fun onElicitation(owner: uniffi.grouse_core.SessionOwner, requestId: String, schema: String) {
+        override fun onElicitation(
+            owner: uniffi.grouse_core.SessionOwner,
+            requestId: String,
+            schema: String,
+            sessionId: String,
+        ) {
             val label = owner.label.ifBlank { owner.kind }
-            main.post { this@ConnectionManager.onElicitation(label, requestId, schema) }
+            main.post { this@ConnectionManager.onElicitation(label, requestId, schema, sessionId) }
         }
         override fun onCompactionStatus(message: String) { main.post { this@ConnectionManager.onCompactionStatus(message) } }
         // Context-window usage over the unstable channel (usage_update): roam only
@@ -5145,7 +5168,12 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
     /** A tool/extension requested structured input (elicitation/create, form mode).
      *  The core now sends (owner, requestId, schema): the id is the responder key and the
      *  owner names the wire that must receive the answer. */
-    private fun onElicitation(owner: String, requestId: String, schemaJson: String) {
+    private fun onElicitation(
+        owner: String,
+        requestId: String,
+        schemaJson: String,
+        sessionId: String = "",
+    ) {
         val schema = try {
             Json.parseToJsonElement(schemaJson).jsonObject
         } catch (e: Exception) { null } ?: return
@@ -5185,6 +5213,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 schema["title"]?.jsonPrimitive?.contentOrNull ?: "",
                 fields),
             owner = owner,
+            sessionId = sessionId,
         ))
     }
 
@@ -5221,6 +5250,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 "This recipe needs parameters", "Recipe parameters", fields,
                 recipeParams = true),
             owner = owner,
+            // Raised from the recipe catalog, not a chat: always shown where it was asked.
+            sessionId = "",
         ))
     }
 

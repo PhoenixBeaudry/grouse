@@ -35,6 +35,20 @@ class FakeGoose : public QObject
     Q_PROPERTY(QString tasksError READ tasksError NOTIFY tasksChanged)
     Q_PROPERTY(bool tasksLoading READ tasksLoading NOTIFY tasksChanged)
     Q_PROPERTY(QString currentThreadLabel READ currentThreadLabel NOTIFY threadLabelChanged)
+    // ChatSidePanel (grouse#105/#106). Tools/activity are non-empty so the lists and
+    // their section handles exist; contextSize > 0 shows the Context section too.
+    Q_PROPERTY(QVariantList tools READ tools CONSTANT)
+    Q_PROPERTY(QVariantList toolGroups READ toolGroups CONSTANT)
+    Q_PROPERTY(QVariantList activity READ activity CONSTANT)
+    Q_PROPERTY(QVariantList contextReport READ contextReport CONSTANT)
+    Q_PROPERTY(QVariantMap contextReportTotal READ contextReportTotal CONSTANT)
+    Q_PROPERTY(int contextSize READ contextSize CONSTANT)
+    Q_PROPERTY(int contextUsed READ contextUsed CONSTANT)
+    Q_PROPERTY(bool compacting READ compacting CONSTANT)
+    Q_PROPERTY(QString compactionStatus READ compactionStatus CONSTANT)
+    Q_PROPERTY(bool online READ online CONSTANT)
+    Q_PROPERTY(bool prompting READ prompting CONSTANT)
+    Q_PROPERTY(bool wireUpForCurrentChat READ wireUpForCurrentChat CONSTANT)
 public:
     explicit FakeGoose(QObject *parent = nullptr) : QObject(parent)
     {
@@ -118,6 +132,8 @@ public:
             QStringLiteral("m1"), QStringLiteral("m2")};
         m_providerInventory << metaInv;
         m_supportedModels << QStringLiteral("m-live");
+        m_panelWeights = {{QStringLiteral("context"), 1.0}, {QStringLiteral("tools"), 2.0},
+                          {QStringLiteral("activity"), 1.0}};
 
         setMyDay();
     }
@@ -192,6 +208,30 @@ public:
     Q_INVOKABLE void refreshProviders() {}
     Q_INVOKABLE void refreshModelCatalog() {}
 
+    // ---- ChatSidePanel surface (grouse#105/#106) --------------------------
+    QVariantList tools() const { return m_tools; }
+    QVariantList toolGroups() const { return m_toolGroups; }
+    QVariantList activity() const { return m_activity; }
+    QVariantList contextReport() const { return {}; }
+    QVariantMap contextReportTotal() const { return {}; }
+    int contextSize() const { return 1000; }
+    int contextUsed() const { return 100; }
+    bool compacting() const { return false; }
+    QString compactionStatus() const { return QString(); }
+    bool online() const { return true; }
+    bool prompting() const { return false; }
+    bool wireUpForCurrentChat() const { return true; }
+    Q_INVOKABLE void refreshToolGroups() {}
+    Q_INVOKABLE void refreshActivity() {}
+    Q_INVOKABLE void requestContextReport() {}
+    Q_INVOKABLE void setActivityVisible(bool) {}
+    Q_INVOKABLE void setSessionExtensionEnabled(const QString &, bool) {}
+    Q_INVOKABLE void setSessionToolEnabled(const QString &, const QString &, bool) {}
+    Q_INVOKABLE void discoverToolGroup(const QString &) {}
+    Q_INVOKABLE void compactConversation() {}
+    Q_INVOKABLE QVariantMap panelSectionWeights() const { return m_panelWeights; }
+    Q_INVOKABLE void setPanelSectionWeights(const QVariantMap &w) { m_panelWeights = w; }
+
     // ---- My Day surface the page calls ------------------------------------
     Q_INVOKABLE void refreshTasks() { record(QStringLiteral("refreshTasks")); }
     Q_INVOKABLE void closeMyDay() { record(QStringLiteral("closeMyDay")); }
@@ -261,6 +301,7 @@ public:
     }
 
 signals:
+    void currentSessionChanged();
     void myDayVisibleChanged();
     void tasksChanged();
     void threadLabelChanged();
@@ -279,6 +320,33 @@ private:
     QVariantList m_config;
     QVariantList m_providerInventory;
     QVariantList m_supportedModels;
+    QVariantList m_tools{
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("shell")}}};
+    QVariantList m_toolGroups{
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("developer")},
+                    {QStringLiteral("key"), QStringLiteral("developer")},
+                    {QStringLiteral("enabled"), true},
+                    {QStringLiteral("known"), true},
+                    {QStringLiteral("attrib"), false},
+                    {QStringLiteral("expandable"), true},
+                    {QStringLiteral("tools"), QVariantList{}}},
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("nextcloud")},
+                    {QStringLiteral("key"), QStringLiteral("nextcloud")},
+                    {QStringLiteral("enabled"), true},
+                    {QStringLiteral("known"), true},
+                    {QStringLiteral("attrib"), false},
+                    {QStringLiteral("expandable"), true},
+                    {QStringLiteral("tools"), QVariantList{}}}};
+    QVariantList m_activity{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("lane-1")},
+                    {QStringLiteral("title"), QStringLiteral("Check mail")},
+                    {QStringLiteral("section"), QStringLiteral("running")},
+                    {QStringLiteral("running"), true},
+                    {QStringLiteral("outcome"), QString()},
+                    {QStringLiteral("detail"), QString()},
+                    {QStringLiteral("steps"), QVariantList{}},
+                    {QStringLiteral("subagent"), false}}};
+    QVariantMap m_panelWeights;
     QVariantList m_myDayOpen;
     QVariantList m_myDayDone;
     QVariantList m_myDayHanded;

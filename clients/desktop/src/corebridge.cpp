@@ -238,7 +238,7 @@ bool CoreBridge::resolve()
     // ABI 28 adds grouse_open_issue and grouse_new_issue (issue chats, the + box).
     // ABI 29 adds grouse_prepared_send (one-tap send of a drafted reply).
     // ABI 30 adds grouse_unstable_providers_refresh{, _for} (grouse#93).
-    static constexpr unsigned kExpectedAbiVersion = 30;
+    static constexpr unsigned kExpectedAbiVersion = 31;
     if (!a.grouse_abi_version) {
         qWarning() << "CoreBridge: core library predates the ABI version symbol; refusing it";
         return false;
@@ -444,12 +444,13 @@ static void cb_on_recipe_params_request(void *u, const char *ownerJson, const ch
     marshal(u, nullptr, [=](Manager *m) { m->coreOnRecipeParams(owner, id, s); });
 }
 static void cb_on_elicitation_request(void *u, const char *ownerJson, const char *requestId,
-                                      const char *json)
+                                      const char *json, const char *sessionId)
 {
     const QString owner = copyStr(ownerJson);
     const QString id = copyStr(requestId);
     const QString s = copyStr(json);
-    marshal(u, nullptr, [=](Manager *m) { m->coreOnElicitation(owner, id, s); });
+    const QString sid = copyStr(sessionId);
+    marshal(u, nullptr, [=](Manager *m) { m->coreOnElicitation(owner, id, s, sid); });
 }
 static void cb_on_peer_providers(void *u, const char *peer, const char *json)
 {

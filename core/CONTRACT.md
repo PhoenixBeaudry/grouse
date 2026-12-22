@@ -212,10 +212,14 @@ pub trait CoreListener {
 The desktop C ABI mirrors this table field-for-field as `GrouseCoreListener`.
 `on_session_opened` was appended at the END and bumped the ABI to **18**;
 **19** changed only record shapes (§5.5). **20** appends two more slots at the
-END — `on_recipe_params_request` and `on_elicitation_request`, each
-`(owner_json, request_id, payload_json)` — because the unstable form callbacks
-now carry the owner and the request id needed to answer them (§5). The legacy
-single-payload slots stay in place for offset stability but are not fired.
+END — `on_recipe_params_request` (`owner_json, request_id, parameters_json`)
+and `on_elicitation_request` (`owner_json, request_id, schema_json`) — because
+the unstable form callbacks now carry the owner and the request id needed to
+answer them (§5). **31** extends `on_elicitation_request` with a fourth
+argument, `session_id` (the display chat id the form belongs to); the slot
+position is unchanged but its arity is not, so the desktop and core must bump
+`grouse_abi_version()` together. The legacy single-payload slots stay in place
+for offset stability but are not fired.
 Slots are never inserted: a client built for an older ABI would call every
 later callback with the wrong arity, so `grouse_abi_version()` is a hard gate.
 
@@ -905,8 +909,12 @@ the UI prompted only where a human decision is needed:
   `on_recipe_params(owner, request_id, parameters)` +
   `respond_recipe_params(request_id, action, values)`.
 - `elicitation/create` (form mode) →
-  `on_elicitation(owner, request_id, schema)` +
-  `respond_elicitation(request_id, action, content)`.
+  `on_elicitation(owner, request_id, schema, session_id)` +
+  `respond_elicitation(request_id, action, content)`. `session_id` is the
+  display chat id the request's ACP session scope names
+  (`roam:<label>:<id>` for a peer, the bare id on main; empty when the
+  server did not scope it), so a client can route the form to its owning
+  chat instead of surfacing it over whichever chat is on screen.
 
 **Request ids are reply keys, not decoration (ABI 20).** Both families are
 keyed by server request id and by owner: the core parks one responder per

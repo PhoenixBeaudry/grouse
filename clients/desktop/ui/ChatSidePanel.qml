@@ -26,6 +26,53 @@ Rectangle {
     property bool toolsExpanded: true
     property bool activityExpanded: true
 
+    // Relative section sizes (grouse#106). The ColumnLayout gives each expanded section
+    // space in proportion to its preferred height, so these weights ARE the split; the
+    // drag handles change them and the result is persisted in QSettings. Collapsed or
+    // empty sections drop out of the layout and their share goes to the rest. The nominal
+    // unit (`gridUnit * 3`) is small enough that the weights' sum stays under the panel's
+    // available height even with the window at its minimum size — above that threshold Qt
+    // shrinks preferred heights proportionally but not exactly, which made the split drift.
+    property real contextWeight: 1
+    property real toolsWeight: 1
+    property real activityWeight: 1
+
+    function weightFor(key) {
+        if (key === "context") return panel.contextWeight
+        if (key === "tools") return panel.toolsWeight
+        return panel.activityWeight
+    }
+    function setWeight(key, v) {
+        if (!(v > 0)) return
+        if (key === "context") panel.contextWeight = v
+        else if (key === "tools") panel.toolsWeight = v
+        else panel.activityWeight = v
+    }
+    function loadWeights() {
+        const w = Mgr.panelSectionWeights()
+        panel.contextWeight = w.context > 0 ? w.context : 1
+        panel.toolsWeight = w.tools > 0 ? w.tools : 1
+        panel.activityWeight = w.activity > 0 ? w.activity : 1
+    }
+    function saveWeights() {
+        Mgr.setPanelSectionWeights({
+            "context": panel.contextWeight,
+            "tools": panel.toolsWeight,
+            "activity": panel.activityWeight,
+        })
+    }
+    /// New weights for a pair of sections after dragging their divider by `deltaY`
+    /// pixels. The pair's total weight is preserved, both sides keep a minimum share,
+    /// and the split follows the pixel heights the user actually sees.
+    function adjustedWeights(startA, startB, startWA, startWB, deltaY) {
+        const totalPx = Math.max(1, startA + startB)
+        const minPx = Math.min(totalPx * 0.2, Kirigami.Units.gridUnit * 3)
+        const a = Math.max(minPx, Math.min(totalPx - minPx, startA + deltaY))
+        const totalW = startWA + startWB
+        const wA = totalW * (a / totalPx)
+        return { a: wA, b: totalW - wA }
+    }
+
     /// A session with no context window yet (a fresh chat, or a server that never pushed
     /// usage) has nothing to say about context, so the section stays out of the way.
     readonly property bool hasContext: Mgr.contextSize > 0 || Mgr.compacting
@@ -90,7 +137,10 @@ Rectangle {
 
     // The panel can start hidden or with the section collapsed; do not pay for
     // activity reads until it is actually on screen.
-    Component.onCompleted: Mgr.setActivityVisible(visible && panel.activityExpanded)
+    Component.onCompleted: {
+        panel.loadWeights()
+        Mgr.setActivityVisible(visible && panel.activityExpanded)
+    }
 
     Connections {
         target: Mgr
@@ -173,6 +223,70 @@ Rectangle {
         }
     }
 
+    // A draggable divider between two adjacent expanded sections (grouse#106). Dragging
+    // converts the pixel delta into the pair's relative weights; the ColumnLayout then
+    // redistributes space, and releasing persists the new shares.
+    component SectionHandle: Item {
+        id: handle
+        property string beforeKey: ""
+        property string afterKey: ""
+        property Item beforeItem: null
+        property Item afterItem: null
+        readonly property bool shown: beforeItem !== null && afterItem !== null
+            && beforeItem.visible && afterItem.visible
+        property real startA: 0
+        property real startB: 0
+        property real startWA: 0
+        property real startWB: 0
+        property real dragStartY: 0
+
+        visible: shown
+        objectName: "sectionHandle-" + beforeKey
+        Layout.fillWidth: true
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 0.75
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: 1
+            color: Kirigami.Theme.separatorColor ? Kirigami.Theme.separatorColor
+                                                  : Kirigami.Theme.disabledTextColor
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 36
+            height: 4
+            radius: height / 2
+            color: handleDrag.active || handleHover.hovered
+                   ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+            opacity: handleDrag.active || handleHover.hovered ? 1 : 0.35
+        }
+        HoverHandler { id: handleHover; cursorShape: Qt.SizeVerCursor }
+        DragHandler {
+            id: handleDrag
+            target: null
+            onActiveChanged: {
+                if (active) {
+                    handle.startA = Math.max(1, handle.beforeItem.height)
+                    handle.startB = Math.max(1, handle.afterItem.height)
+                    handle.startWA = panel.weightFor(handle.beforeKey)
+                    handle.startWB = panel.weightFor(handle.afterKey)
+                    handle.dragStartY = centroid.scenePosition.y
+                } else {
+                    panel.saveWeights()
+                }
+            }
+            onCentroidChanged: if (active) {
+                const w = panel.adjustedWeights(handle.startA, handle.startB,
+                                                 handle.startWA, handle.startWB,
+                                                 centroid.scenePosition.y - handle.dragStartY)
+                panel.setWeight(handle.beforeKey, w.a)
+                panel.setWeight(handle.afterKey, w.b)
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Kirigami.Units.smallSpacing
@@ -214,15 +328,16 @@ Rectangle {
         }
 
         ColumnLayout {
+            id: contextSection
+            objectName: "contextSection"
             visible: panel.hasContext && panel.contextExpanded
             Layout.fillWidth: true
-            // A nominal preferred height, and NOT its implicit one: a scrollable breakdown
-            // reports the height of everything inside it, and this column handed out space in
-            // proportion to preferred heights — so the Context section ate the whole panel and
-            // left the Tools list at zero (measured on the first build, 2026-11-15). Equal
-            // nominal heights give the expanded sections equal shares, and a collapsed one
-            // still hands its share to the others because it is not in the layout at all.
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+            // The weight, not the implicit height: a scrollable breakdown reports the
+            // height of everything inside it, and this column hands out space in
+            // proportion to preferred heights — the Context section once ate the whole
+            // panel and left the Tools list at zero (measured on the first build,
+            // 2026-11-15). The saved weight is the share (grouse#106).
+            Layout.preferredHeight: panel.contextWeight * Kirigami.Units.gridUnit * 3
             Layout.fillHeight: true
             spacing: Kirigami.Units.smallSpacing
 
@@ -297,7 +412,12 @@ Rectangle {
             }
         }
 
-        Kirigami.Separator { Layout.fillWidth: true }
+        SectionHandle {
+            beforeKey: "context"
+            afterKey: "tools"
+            beforeItem: contextSection
+            afterItem: toolsList
+        }
 
         // ---- Tools: what this chat may use --------------------------------
         SectionBar {
@@ -308,14 +428,21 @@ Rectangle {
 
         ListView {
             id: toolsList
+            objectName: "toolsList"
             visible: panel.toolsExpanded
             Layout.fillWidth: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+            Layout.preferredHeight: panel.toolsWeight * Kirigami.Units.gridUnit * 3
             Layout.fillHeight: true
             clip: true
             spacing: 2
             model: Mgr.toolGroups
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // Assigned bars are not positioned for you: without the anchor the bar
+            // sat partly outside the clipped viewport and rendered cut off at the
+            // panel edge (grouse#105), the same trap ChatPage's code fence documents.
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                anchors.right: parent.right
+            }
 
             // Column root (not Item): the header row and the expanded subtool column then
             // stack naturally instead of overlapping.
@@ -423,7 +550,12 @@ Rectangle {
             }
         }
 
-        Kirigami.Separator { Layout.fillWidth: true }
+        SectionHandle {
+            beforeKey: "tools"
+            afterKey: "activity"
+            beforeItem: toolsList
+            afterItem: workList
+        }
 
         // ---- Activity: the chat's work lanes ------------------------------
         SectionBar {
@@ -449,7 +581,7 @@ Rectangle {
             // the panel is the "dynamic" part failing.
             visible: panel.activityExpanded && panel.laneCount > 0
             Layout.fillWidth: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+            Layout.preferredHeight: panel.activityWeight * Kirigami.Units.gridUnit * 3
             Layout.fillHeight: true
             clip: true
             spacing: Kirigami.Units.smallSpacing
@@ -457,6 +589,10 @@ Rectangle {
             // Manager already ordered the lanes running-first, newest first in each
             // group; these sections only label the boundary. QVariantMap fields sit
             // under `modelData`, so the section property needs that qualifier.
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                anchors.right: parent.right
+            }
             section.property: "modelData.section"
             section.criteria: ViewSection.FullString
             section.delegate: RowLayout {
@@ -477,7 +613,6 @@ Rectangle {
                     opacity: 0.4
                 }
             }
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
             delegate: Column {
                 id: wdel

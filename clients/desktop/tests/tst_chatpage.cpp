@@ -205,6 +205,16 @@ public:
     Q_INVOKABLE void sendPrompt(const QString &, const QVariantList &) {}
     Q_INVOKABLE void setConfigOption(const QString &, const QString &) {}
     Q_INVOKABLE void setPinRatio(const QString &, double) {}
+    Q_INVOKABLE int sidebarWidth() const { return 320; }
+    Q_INVOKABLE void setSidebarWidth(int) {}
+    Q_INVOKABLE int sidePanelWidth() const { return 340; }
+    Q_INVOKABLE void setSidePanelWidth(int) {}
+    Q_INVOKABLE QVariantMap panelSectionWeights() const
+    {
+        return {{QStringLiteral("context"), 1.0}, {QStringLiteral("tools"), 1.0},
+                {QStringLiteral("activity"), 1.0}};
+    }
+    Q_INVOKABLE void setPanelSectionWeights(const QVariantMap &) {}
     Q_INVOKABLE void steerQueued(const QString &) {}
     Q_INVOKABLE void unpinApp(const QString &) {}
     // ChatSidePanel / ContextBreakdown / AssistantBoard read these at load.

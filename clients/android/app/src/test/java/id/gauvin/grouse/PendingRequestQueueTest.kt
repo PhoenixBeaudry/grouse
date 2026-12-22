@@ -102,5 +102,24 @@ class PendingRequestQueueTest {
         )
         assertEquals("req-9", form.requestId)
         assertEquals("this device", form.ownerLabel)
+
+        val scoped = PendingElicitation(
+            "req-10",
+            AcpEvent.Elicitation("req-10", "Input requested", "", emptyList()),
+            "main",
+            "s-2",
+        )
+        assertEquals("this device · s-2", scoped.ownerLabel)
+    }
+
+    @Test
+    fun `requests route inline only to the chat on screen`() {
+        assertTrue("same chat on screen", requestSurfacesInline("s1", "s1", onChatRoute = true))
+        assertFalse("a different chat is never an inline sheet", requestSurfacesInline("s2", "s1", onChatRoute = true))
+        assertFalse("off the chat route the owning chat is not visible", requestSurfacesInline("s1", "s1", onChatRoute = false))
+        assertFalse("no chat open on screen", requestSurfacesInline("s1", null, onChatRoute = true))
+        // Legacy/unscoped requests have no chat to route to: keep the inline fallback.
+        assertTrue(requestSurfacesInline("", "s1", onChatRoute = false))
+        assertTrue(requestSurfacesInline(null, null, onChatRoute = false))
     }
 }

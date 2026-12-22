@@ -729,7 +729,7 @@ internal interface UniffiCallbackInterfaceGrouseUnstableListenerMethod1 : com.su
     fun callback(`uniffiHandle`: Long,`owner`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`parameters`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceGrouseUnstableListenerMethod2 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`owner`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`schema`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`owner`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`schema`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceGrouseUnstableListenerMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -2325,7 +2325,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_grouseunstablelistener_on_recipe_params() and 0xFFFF) != 20969) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_grouseunstablelistener_on_elicitation() and 0xFFFF) != 57419) {
+    if ((lib.uniffi_grouse_core_checksum_method_grouseunstablelistener_on_elicitation() and 0xFFFF) != 10300) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_grouseunstablelistener_on_compaction_status() and 0xFFFF) != 2189) {
@@ -10777,9 +10777,12 @@ public interface GrouseUnstableListener {
     
     /**
      * An `elicitation/create` form, keyed the same way; answer with
-     * `respond_elicitation(request_id, action, content)`.
+     * `respond_elicitation(request_id, action, content)`. `session_id`
+     * is the DISPLAY chat id the form belongs to (`roam:<peer>:<id>` for
+     * a peer, bare id on main), so clients can route the prompt to its
+     * own chat instead of popping it over whichever one is on screen.
      */
-    fun `onElicitation`(`owner`: SessionOwner, `requestId`: kotlin.String, `schema`: kotlin.String)
+    fun `onElicitation`(`owner`: SessionOwner, `requestId`: kotlin.String, `schema`: kotlin.String, `sessionId`: kotlin.String)
     
     fun `onCompactionStatus`(`message`: kotlin.String)
     
@@ -10903,13 +10906,14 @@ internal object uniffiCallbackInterfaceGrouseUnstableListener {
         }
     }
     internal object `onElicitation`: UniffiCallbackInterfaceGrouseUnstableListenerMethod2 {
-        override fun callback(`uniffiHandle`: Long,`owner`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`schema`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+        override fun callback(`uniffiHandle`: Long,`owner`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`schema`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeGrouseUnstableListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`onElicitation`(
                     FfiConverterTypeSessionOwner.lift(`owner`),
                     FfiConverterString.lift(`requestId`),
                     FfiConverterString.lift(`schema`),
+                    FfiConverterString.lift(`sessionId`),
                 )
             }
             val writeReturn = { _: Unit -> Unit }
