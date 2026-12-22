@@ -3229,7 +3229,11 @@ QString Manager::formatUsage(const QVariantMap &usage) const
     const double cost = usage.value("cost").toDouble();
     if (elapsed <= 0)
         return {};
-    const double toksPerSec = out > 0 ? double(out) / (elapsed / 1000.0) : 0.0;
+    // elapsedMs covers the whole request, including the wait for the first token; the
+    // rate describes generation, so divide by the remaining time (fallback: elapsed
+    // when TTFT is missing or bogus).
+    const qint64 generationMs = (ttft > 0 && ttft < elapsed) ? elapsed - ttft : elapsed;
+    const double toksPerSec = out > 0 && generationMs > 0 ? double(out) / (generationMs / 1000.0) : 0.0;
     QString label = QStringLiteral("%1 tok/s · %2 tokens · %3s TTFT")
         .arg(toksPerSec, 0, 'f', 1)
         .arg(out)

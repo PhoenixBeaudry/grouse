@@ -641,9 +641,13 @@ private fun cachedDecodeImage(b64: String): androidx.compose.ui.graphics.ImageBi
 }
 
 /** tok/s, TTFT and cost for one reply, or null if none were recorded. */
-private fun usageLine(u: AcpEvent.MessageUsage): String {
+internal fun usageLine(u: AcpEvent.MessageUsage): String {
     val bits = mutableListOf<String>()
-    if (u.elapsedMs > 0) bits += "%.1f tok/s".format(u.outputTokens * 1000.0 / u.elapsedMs)
+    // elapsedMs covers the whole request, including the wait for the first token; the
+    // rate describes generation, so divide by the remaining time (fallback: elapsed
+    // when TTFT is missing or bogus).
+    val generationMs = if (u.ttftMs > 0 && u.ttftMs < u.elapsedMs) u.elapsedMs - u.ttftMs else u.elapsedMs
+    if (generationMs > 0) bits += "%.1f tok/s".format(u.outputTokens * 1000.0 / generationMs)
     bits += "${u.outputTokens} tokens"
     if (u.ttftMs > 0) bits += "TTFT ${u.ttftMs}ms"
     u.cost?.let { if (it > 0) bits += "$" + "%.4f".format(it) }

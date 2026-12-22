@@ -6,6 +6,12 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — tok/s reflects generation speed, not the first-token wait
+
+- **Android and Linux desktop:** the per-message stats line divided output tokens
+  by the full request duration, which includes goose's `timeToFirstTokenMs`; it now
+  subtracts TTFT before computing tok/s (falling back to elapsed if TTFT is absent
+  or not less than elapsed).
 ### Changed — elicitation forms show their question and option details
 
 - **Android and Linux desktop:** form elicitations (including goose's new `ask_user`

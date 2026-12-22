@@ -55,6 +55,7 @@ private slots:
     void fileCardKeyIsSessionScoped();
     void unifiedSessionListGroupsByCoreOwner();
     void runEndRendersTheLastStreamedBubble();
+    void messageUsageRateSubtractsTtft();
     void tailRendersWithoutAnySeal();
     void fencedCodeBecomesBlocksNotHtml();
     void peerNewSessionUsesThePrefixedId();
@@ -290,6 +291,38 @@ void TstManager::runEndRendersTheLastStreamedBubble()
     mgr.coreOnRunEnded(QString(), QStringLiteral("end_turn"));
     QCOMPARE(m->row(agentRow).value("html").toString(), once);
     QCOMPARE(m->count(), 2);
+}
+
+/*
+ * The usage label's tok/s is generation speed: goose's elapsedMs covers the whole
+ * request including the wait for the first token, so dividing by elapsed alone
+ * understated every reply that thought before answering.
+ */
+void TstManager::messageUsageRateSubtractsTtft()
+{
+    Manager mgr;
+    auto *m = qobject_cast<MessageListModel *>(mgr.messageModel());
+    QVERIFY(m != nullptr);
+
+    mgr.coreOnItem(QStringLiteral(R"({"Reset":{"session_id":"s1"}})"));
+    mgr.coreOnItem(QStringLiteral(
+        R"({"Upsert":{"item":{"id":"a1","kind":"Agent","text":"hi","detail":"","output":"","status":"","app_key":"","calls":[]}}})"));
+    mgr.coreOnItem(QStringLiteral(R"({"Window":{"oldest_id":"a1","has_older":false}})"));
+    const int agentRow = m->indexForId(QStringLiteral("a1"));
+    QVERIFY(agentRow >= 0);
+
+    // 120 tokens over 3400ms elapsed with 220ms TTFT -> 120 / 3.18s = 37.7 tok/s.
+    mgr.coreOnMessageUsage(120, 3400, 220, 0.0042);
+    const QString label = m->row(agentRow).value("usage").toString();
+    QVERIFY2(label.startsWith(QStringLiteral("37.7 tok/s")), qPrintable(label));
+    QVERIFY(label.contains(QStringLiteral("120 tokens")));
+    QVERIFY(label.contains(QStringLiteral("0.2s TTFT")));
+    QVERIFY(label.contains(QStringLiteral("$0.0042")));
+
+    // TTFT >= elapsed cannot yield a negative duration; keep the full elapsed.
+    mgr.coreOnMessageUsage(100, 1000, 1500, 0.0);
+    const QString bad = m->row(agentRow).value("usage").toString();
+    QVERIFY2(bad.startsWith(QStringLiteral("100.0 tok/s")), qPrintable(bad));
 }
 
 /**
