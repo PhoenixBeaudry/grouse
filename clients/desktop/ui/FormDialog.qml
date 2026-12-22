@@ -44,6 +44,13 @@ Controls.Dialog {
         values[name] = v
         valuesChanged()
     }
+    function optionDescription(field, value) {
+        if (!field || !field.options) return ""
+        for (var i = 0; i < field.options.length; i++)
+            if (field.options[i].value === value)
+                return field.options[i].description || ""
+        return ""
+    }
     function missingRequired() {
         for (var i = 0; i < fields.length; i++) {
             var f = fields[i]
@@ -167,6 +174,19 @@ Controls.Dialog {
                             onActivated: dialog.setValue(modelData.name, currentValue)
                             Component.onCompleted: if (count > 0)
                                 dialog.setValue(modelData.name, currentValue)
+                        }
+
+                        Controls.Label {
+                            visible: modelData.options !== undefined
+                                     && modelData.options.length > 0
+                                     && text.length > 0
+                            text: dialog.optionDescription(modelData,
+                                                           dialog.values[modelData.name])
+                            textFormat: Text.PlainText
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.7
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
                         }
 
                         Controls.TextField {

@@ -6,6 +6,12 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — elicitation forms show their question and option details
+
+- **Android and Linux desktop:** form elicitations (including goose's new `ask_user`
+  tool) now display the schema's `description` as the message body, and when an option
+  carries a description the picker/chips show the selected option's explanation.
+  (gh#103)
 ### Fixed — approvals and forms surface in their own chat
 
 - **Android and Linux desktop:** a tool-approval request or an elicitation form

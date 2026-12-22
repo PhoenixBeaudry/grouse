@@ -1344,6 +1344,13 @@ fun ElicitationSheet(
                                     label = { Text(c.label) })
                             }
                         }
+                        val optionDescription = f.options
+                            .firstOrNull { it.value == text[f.name] }?.description.orEmpty()
+                        if (optionDescription.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(optionDescription, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     else -> OutlinedTextField(
                         text[f.name] ?: "", { text[f.name] = it }, singleLine = true,

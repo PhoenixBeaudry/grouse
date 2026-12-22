@@ -5187,7 +5187,11 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 (o["oneOf"] as? JsonArray).orEmpty().mapNotNull { el ->
                     val eo = el as? JsonObject ?: return@mapNotNull null
                     val v = eo["const"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    Choice(v, eo["title"]?.jsonPrimitive?.contentOrNull ?: v)
+                    Choice(
+                        v,
+                        eo["title"]?.jsonPrimitive?.contentOrNull ?: v,
+                        eo["description"]?.jsonPrimitive?.contentOrNull ?: "",
+                    )
                 }.ifEmpty {
                     (o["enum"] as? JsonArray).orEmpty().mapNotNull { el ->
                         el.jsonPrimitive.contentOrNull?.let { Choice(it, it) }
@@ -5203,14 +5207,18 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             )
         }
         val id = serverRequestId(requestId, "elicit", elicitSeq.getAndIncrement())
+        val schemaTitle = schema["title"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() } ?: "Input requested"
+        val schemaMessage = schema["description"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() } ?: "Input requested"
         // requestKey is now the SERVER's id: it keys both the queue and the sheet's saved
         // form state, so a redelivery cannot create a second sheet for the same request.
         elicitations.enqueueRequest(id, PendingElicitation(
             requestId = id,
             event = AcpEvent.Elicitation(
                 id,
-                "Input requested",
-                schema["title"]?.jsonPrimitive?.contentOrNull ?: "",
+                schemaMessage,
+                schemaTitle,
                 fields),
             owner = owner,
             sessionId = sessionId,
