@@ -397,7 +397,7 @@ pub static UNSTABLE_LISTENER_SIGNATURES: &[&str] = &[
     "on_export(data: String)",
     // ABI 20: the owner is the SessionOwner record, not a label to re-parse.
     "on_recipe_params(owner: SessionOwner, request_id: String, parameters: String)",
-    "on_elicitation(owner: SessionOwner, request_id: String, schema: String)",
+    "on_elicitation(owner: SessionOwner, request_id: String, schema: String, session_id: String)",
     "on_compaction_status(message: String)",
     "on_usage(used: i64, size: i64, cost: f64)",
     "on_message_usage(output_tokens: u64, elapsed_ms: u64, time_to_first_token_ms: u64, cost: f64)",

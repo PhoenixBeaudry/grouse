@@ -21,8 +21,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.core.content.IntentCompat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
@@ -30,6 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -37,7 +40,9 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.*
@@ -256,30 +261,32 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
     // project, a roam endpoint, the drawer). See ConnectionManager.noteRoute.
     LaunchedEffect(route, drawerState.isOpen) { cm.noteRoute(route, drawerState.isOpen) }
 
-    // Approval and form requests are NOT chat-local: a tool can ask while the reader is on
-    // My Day, a project or Settings. They are hosted ONCE above the NavHost (below the lock
-    // overlay), so no route can park a request with no UI to answer it. A permission belongs
-    // to the running turn, so bring that chat forward; recipe parameters may be raised from
-    // the catalog, where their own screen is the better context, and only need the sheet.
-    // The queues are keyed by the SERVER's request id. Rendering every pending row (each
-    // wrapped in `key(id)`) means a second request from another wire cannot evict the first;
-    // answering removes only the row with that id. `oldestRequest()` drives the "bring the
-    // owning chat forward" effect, and is not a single-slot store.
+    // Approval and form requests are routed to the chat they belong to (grouse#104):
+    // when that chat is the one on screen, its sheet opens inline; otherwise a compact
+    // banner names the chat and offers to open it. Nothing pops over an unrelated chat.
+    // Recipe parameters (raised from the catalog, not a chat) and requests with no
+    // session id (older core) keep the old global-sheet behaviour.
     val pendingPermissions = cm.permissions
     val pendingElicitations = cm.elicitations
-    val oldestPermission = pendingPermissions.oldestRequest()
-    val oldestElicitation = pendingElicitations.oldestRequest()
-    LaunchedEffect(oldestPermission?.first, route) {
-        if (oldestPermission != null && route != "chat" && cm.configured) {
-            nav.navigate("chat") { launchSingleTop = true; popUpTo("chat") { inclusive = true } }
+    val onChatRoute = route == "chat"
+    val shownSession = cm.currentSession.value.takeIf { onChatRoute }
+    fun inlinePermission(p: PendingPermission) =
+        requestSurfacesInline(p.sessionId, shownSession, onChatRoute)
+    fun inlineElicitation(e: PendingElicitation) =
+        e.event.recipeParams || requestSurfacesInline(e.sessionId, shownSession, onChatRoute)
+    fun chatLabel(sid: String): String =
+        cm.sessions.value.firstOrNull { it.sessionId == sid }?.title?.takeIf { it.isNotBlank() }
+            ?: if (sid.startsWith("roam:")) "roam chat" else "another chat"
+    val dismissedBanners = remember { mutableStateMapOf<String, Boolean>() }
+    val waitingElsewhere = buildList {
+        pendingPermissions.forEach { (id, p) ->
+            if (!inlinePermission(p)) add(PendingNotice(id, "Approval needed", p.sessionId))
         }
-    }
-    LaunchedEffect(oldestElicitation?.first, route) {
-        val e = oldestElicitation?.second?.event
-        if (e != null && !e.recipeParams && route != "chat" && cm.configured) {
-            nav.navigate("chat") { launchSingleTop = true; popUpTo("chat") { inclusive = true } }
+        pendingElicitations.forEach { (id, p) ->
+            if (!inlineElicitation(p)) add(PendingNotice(id, "Input requested", p.sessionId))
         }
-    }
+    }.filterNot { dismissedBanners[it.requestId] == true }
+    val banner = waitingElsewhere.firstOrNull()
     fun closeDrawer() = drawerScope.launch { drawerState.close() }
     fun openDrawer() = drawerScope.launch { drawerState.open() }
 
@@ -475,17 +482,44 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
                 nav.navigate("chat") { launchSingleTop = true; popUpTo("landing") { inclusive = true } }
             }) }
             }
-            // The one and only host of these sheets. They sit above every route, so a
-            // request that lands while the reader is on My Day or Settings is still
-            // actionable; ChatScreen deliberately hosts no copies.
+            // Requests for a chat that is not on screen: a compact top banner with a
+            // Review action that opens the owning chat. Dismiss hides the banner only;
+            // the request stays queued and surfaces when that chat is opened.
+            if (banner != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    PendingRequestBanner(
+                        text = "${banner.kind} in \u201c${chatLabel(banner.sessionId)}\u201d",
+                        more = waitingElsewhere.size - 1,
+                        onReview = {
+                            val sid = banner.sessionId
+                            if (sid != cm.currentSession.value) cm.openSession(sid)
+                            if (route != "chat") {
+                                nav.navigate("chat") {
+                                    launchSingleTop = true
+                                    popUpTo("chat") { inclusive = true }
+                                }
+                            }
+                        },
+                        onDismiss = { dismissedBanners[banner.requestId] = true },
+                    )
+                }
+            }
+            // Sheets are hosted ONCE above the NavHost (below the lock overlay) so no
+            // route can park a request with no UI to answer it — but only for requests
+            // whose chat is the one on screen (or that have no owning chat).
             pendingPermissions.forEach { (id, pending) ->
-                key(id) {
+                if (inlinePermission(pending)) key(id) {
                     PermissionSheet(pending.event, pending.ownerLabel,
                         onChoose = { cm.answerPermission(id, it) })
                 }
             }
             pendingElicitations.forEach { (id, pending) ->
-                key(id) {
+                if (inlineElicitation(pending)) key(id) {
                     ElicitationSheet(pending.event, pending.ownerLabel,
                         onAccept = { values -> cm.answerElicitation(id, pending.event.recipeParams, values) },
                         onDecline = { cm.answerElicitation(id, pending.event.recipeParams, null) },
@@ -493,6 +527,52 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
                             cm.answerElicitation(id, pending.event.recipeParams, null, cancelled = true)
                         })
                 }
+            }
+        }
+    }
+}
+
+/** One pending server request that belongs to a chat that is not the one on screen. */
+private data class PendingNotice(val requestId: String, val kind: String, val sessionId: String)
+
+/** Compact, non-modal notice for a request raised in another chat (grouse#104). */
+@Composable
+private fun PendingRequestBanner(
+    text: String,
+    more: Int,
+    onReview: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Icon(
+                Icons.Filled.Notifications,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+                if (more > 0) {
+                    Text(
+                        "+$more more waiting",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            TextButton(onClick = onReview) { Text("Review") }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Filled.Close, contentDescription = "Dismiss")
             }
         }
     }

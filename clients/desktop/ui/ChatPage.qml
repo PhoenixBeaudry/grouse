@@ -1312,6 +1312,10 @@ Kirigami.Page {
             Layout.fillWidth: true
             Layout.fillHeight: true
             orientation: Qt.Horizontal
+            // Remember the transcript ↔ side-panel width across restarts (grouse#107).
+            // Only a user drag writes it, so a window resize cannot clobber the choice.
+            onResizingChanged: if (!resizing && sidePanel.visible)
+                Mgr.setSidePanelWidth(Math.round(sidePanel.width))
 
             ColumnLayout {
                 id: chatBody
@@ -3331,7 +3335,7 @@ id: attachRow
 
             ChatSidePanel {
                 id: sidePanel
-                SplitView.preferredWidth: 340
+                SplitView.preferredWidth: Mgr.sidePanelWidth()
                 SplitView.minimumWidth: 260
                 SplitView.maximumWidth: 560
                 SplitView.fillHeight: true

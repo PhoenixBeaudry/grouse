@@ -144,7 +144,16 @@ use crate::{
 /// so opening a picker can ask goose to refresh the saved model inventory from the
 /// provider APIs before reading it (grouse#93). No listener slot changed; both
 /// clients declare them.
-pub const GROUSE_ABI_VERSION: u32 = 30;
+///
+/// 31: `on_elicitation_request` gained a fourth payload argument, `session_id` (the
+/// display chat id the form belongs to, `roam:<label>:<id>` for a peer), so
+/// clients can route approvals/forms to their owning chat instead of popping them
+/// over whichever chat is on screen (grouse#104). The slot position is unchanged,
+/// but its C arity is not — a desktop built for 30 would be called with an extra
+/// argument. `GrouseUnstableListener::on_elicitation` gained the same parameter.
+/// COORDINATOR: bump `kExpectedAbiVersion` in `clients/desktop/src/corebridge.cpp`
+/// to 31 with the 4-string callback.
+pub const GROUSE_ABI_VERSION: u32 = 31;
 
 /// The C ABI version this library implements (see [`GROUSE_ABI_VERSION`]).
 #[no_mangle]
@@ -407,9 +416,11 @@ pub struct GrouseCoreListener {
     pub on_recipe_params_request:
         Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
     /// An elicitation form with the reply key: `(owner_json, request_id,
-    /// schema_json)`. Appended at the END; ABI 20.
+    /// schema_json, session_id)`. `session_id` is the display chat id the form
+    /// belongs to (empty when the server did not scope it). Slot appended at the
+    /// END at ABI 20; the fourth argument landed at ABI 31.
     pub on_elicitation_request:
-        Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char)>,
+        Option<extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char, *const c_char)>,
     /// ONE endpoint's provider inventory: `(peer, entries_json)`, the answer to
     /// `grouse_unstable_providers_list_for`. A separate slot from `on_providers`
     /// because the main inventory drives shared screens: filing a peer's answer
@@ -490,6 +501,47 @@ unsafe fn cb_str3(
         }
         if !cc.is_null() {
             grouse_string_free(cc);
+        }
+    }
+}
+
+/// Call a 4-string callback.
+#[inline]
+unsafe fn cb_str4(
+    f: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *const c_char,
+            *const c_char,
+            *const c_char,
+        ),
+    >,
+    user_data: *mut c_void,
+    a: &str,
+    b: &str,
+    c: &str,
+    d: &str,
+) {
+    if let Some(f) = f {
+        let ca = c_str(a);
+        let cb = c_str(b);
+        let cc = c_str(c);
+        let cd = c_str(d);
+        if !ca.is_null() && !cb.is_null() && !cc.is_null() && !cd.is_null() {
+            f(user_data, ca, cb, cc, cd);
+        }
+        if !ca.is_null() {
+            grouse_string_free(ca);
+        }
+        if !cb.is_null() {
+            grouse_string_free(cb);
+        }
+        if !cc.is_null() {
+            grouse_string_free(cc);
+        }
+        if !cd.is_null() {
+            grouse_string_free(cd);
         }
     }
 }
@@ -774,11 +826,17 @@ impl GrouseUnstableListener for CoreCallbackForwarder {
                     &owner_json, &request_id, &parameters);
         }
     }
-    fn on_elicitation(&self, owner: SessionOwner, request_id: String, schema: String) {
+    fn on_elicitation(
+        &self,
+        owner: SessionOwner,
+        request_id: String,
+        schema: String,
+        session_id: String,
+    ) {
         let owner_json = serde_json::to_string(&owner).unwrap_or_default();
         unsafe {
-            cb_str3(table_fn!(self, on_elicitation_request), self.user_data,
-                    &owner_json, &request_id, &schema);
+            cb_str4(table_fn!(self, on_elicitation_request), self.user_data,
+                    &owner_json, &request_id, &schema, &session_id);
         }
     }
     fn on_compaction_status(&self, message: String) {
@@ -2446,6 +2504,15 @@ mod capi_tests {
         extern "C" fn rec_3(ud: *mut c_void, a: *const c_char, b: *const c_char, c: *const c_char) {
             push_strings(ud, &[a, b, c]);
         }
+        extern "C" fn rec_4(
+            ud: *mut c_void,
+            a: *const c_char,
+            b: *const c_char,
+            c: *const c_char,
+            d: *const c_char,
+        ) {
+            push_strings(ud, &[a, b, c, d]);
+        }
         extern "C" fn rec_usage(
             ud: *mut c_void, used: i64, size: i64, cost: f64, currency: *const c_char,
         ) {
@@ -2722,10 +2789,12 @@ mod capi_tests {
             SlotCase { name: "on_elicitation_request", fire: |l, _, _|
                 GrouseUnstableListener::on_elicitation(l, owner(),
                     "req_slot_on_elicitation_request".into(),
-                    r#"{"marker":"slot_on_elicitation_request"}"#.into()),
+                    r#"{"marker":"slot_on_elicitation_request"}"#.into(),
+                    "slot_session".into()),
                 check: |e, n| expect(e, n, &[Payload::Json("main"),
                     Payload::Text("req_slot_on_elicitation_request"),
-                    Payload::Json("slot_on_elicitation_request")]) },
+                    Payload::Json("slot_on_elicitation_request"),
+                    Payload::Text("slot_session")]) },
             SlotCase { name: "on_peer_providers", fire: |l, _, _|
                 GrouseUnstableListener::on_peer_providers(l, "peer".into(),
                     r#"{"marker":"slot_on_peer_providers"}"#.into()),
@@ -2790,7 +2859,7 @@ mod capi_tests {
                 on_advisor_report: Some(rec_2),
                 on_session_opened: Some(rec_1),
                 on_recipe_params_request: Some(rec_3),
-                on_elicitation_request: Some(rec_3),
+                on_elicitation_request: Some(rec_4),
                 on_peer_providers: Some(rec_2),
             };
             assert_eq!(CASES.len(), SLOT_COUNT, "every ABI slot needs a case");

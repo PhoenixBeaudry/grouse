@@ -40,8 +40,17 @@ macro_rules! declare_grouse_unstable_listener {
             /// `request_id` back as the first argument of `respond_recipe_params`.
             fn on_recipe_params(&self, owner: SessionOwner, request_id: String, parameters: String);
             /// An `elicitation/create` form, keyed the same way; answer with
-            /// `respond_elicitation(request_id, action, content)`.
-            fn on_elicitation(&self, owner: SessionOwner, request_id: String, schema: String);
+            /// `respond_elicitation(request_id, action, content)`. `session_id`
+            /// is the DISPLAY chat id the form belongs to (`roam:<peer>:<id>` for
+            /// a peer, bare id on main), so clients can route the prompt to its
+            /// own chat instead of popping it over whichever one is on screen.
+            fn on_elicitation(
+                &self,
+                owner: SessionOwner,
+                request_id: String,
+                schema: String,
+                session_id: String,
+            );
             fn on_compaction_status(&self, message: String);
             /// A context-window update that arrived over the unstable channel
             /// (`usage_update`): used/limit tokens plus the accumulated session cost.
@@ -237,7 +246,7 @@ mod tests {
         fn on_recipe_params(&self, _owner: grouse_core::SessionOwner, _request_id: String, _parameters: String) {
             self.events.lock().push("on_recipe_params".into());
         }
-        fn on_elicitation(&self, _owner: grouse_core::SessionOwner, _request_id: String, _schema: String) {
+        fn on_elicitation(&self, _owner: grouse_core::SessionOwner, _request_id: String, _schema: String, _session_id: String) {
             self.events.lock().push("on_elicitation".into());
         }
         fn on_compaction_status(&self, _message: String) {

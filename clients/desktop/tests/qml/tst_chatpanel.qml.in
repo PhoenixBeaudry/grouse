@@ -1,0 +1,69 @@
+import QtQuick
+import QtQuick.Controls
+import QtTest
+
+// The side panel's section split (grouse#106): saved weights produce proportional
+// heights, the drag handles are visible between expanded sections, and the split math
+// preserves the pair's total while clamping both sides.
+TestCase {
+    name: "ChatSidePanel"
+    width: 400
+    height: 760
+
+    function findChildByName(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var kids = item.children
+        for (var i = 0; i < kids.length; ++i) {
+            var hit = findChildByName(kids[i], name)
+            if (hit)
+                return hit
+        }
+        return null
+    }
+
+    function test_savedWeightsShapeTheSections() {
+        var comp = Qt.createComponent("@PANEL_UI_URL@/ChatSidePanel.qml")
+        compare(comp.status, Component.Ready)
+        var panel = comp.createObject(this, {"width": 360, "height": 720})
+        verify(panel !== null)
+        wait(80)
+        verify(panel.contextWeight === 1)
+        verify(panel.toolsWeight === 2)
+        verify(panel.activityWeight === 1)
+
+        var ctx = findChildByName(panel, "contextSection")
+        var tools = findChildByName(panel, "toolsList")
+        var work = findChildByName(panel, "workList")
+        verify(ctx !== null && tools !== null && work !== null)
+        // Outside a shown window `visible` reports effective visibility (always false);
+        // the bindings and the laid-out heights are what matter here.
+        verify(panel.hasContext === true)
+        verify(panel.laneCount === 1)
+        verify(ctx.height > 0 && tools.height > 0 && work.height > 0)
+        // FakeGoose hands the panel 1 : 2 : 1.
+        verify(Math.abs(tools.height / ctx.height - 2.0) < 0.2)
+        verify(Math.abs(work.height / ctx.height - 1.0) < 0.2)
+
+        var handleOne = findChildByName(panel, "sectionHandle-context")
+        var handleTwo = findChildByName(panel, "sectionHandle-tools")
+        verify(handleOne !== null && handleOne.beforeItem !== null && handleOne.afterItem !== null)
+        verify(handleTwo !== null && handleTwo.beforeItem !== null && handleTwo.afterItem !== null)
+
+        // Drag math: total preserved, both sides clamped to a minimum.
+        var moved = panel.adjustedWeights(100, 100, 1, 1, 40)
+        verify(Math.abs((moved.a + moved.b) - 2.0) < 0.0001)
+        verify(moved.a > 1.39)
+        var clamped = panel.adjustedWeights(100, 100, 1, 1, 10000)
+        verify(Math.abs((clamped.a + clamped.b) - 2.0) < 0.0001)
+        verify(clamped.b > 0)
+
+        // Saving pushes the current weights to the persisted store.
+        panel.setWeight("tools", 1.5)
+        panel.saveWeights()
+        compare(Mgr.panelSectionWeights().tools, 1.5)
+        panel.destroy()
+    }
+}

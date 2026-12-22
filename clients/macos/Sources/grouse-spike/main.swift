@@ -227,7 +227,7 @@ final class ProbeListener: GrouseUnstableListener, @unchecked Sendable {
     func forget(_ id: String) { lock.lock(); probes[id] = nil; lock.unlock() }
     func onExport(data: String) {}
     func onRecipeParams(owner: SessionOwner, requestId: String, parameters: String) {}
-    func onElicitation(owner: SessionOwner, requestId: String, schema: String) {}
+    func onElicitation(owner: SessionOwner, requestId: String, schema: String, sessionId: String) {}
     func onCompactionStatus(message: String) {}
     func onUsage(used: Int64, size: Int64, cost: Double) {}
     func onMessageUsage(outputTokens: UInt64, elapsedMs: UInt64, timeToFirstTokenMs: UInt64, cost: Double) {}

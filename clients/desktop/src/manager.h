@@ -315,6 +315,17 @@ public:
      *  position). Without it, every reopen restored a stale reading position and
      *  hid whatever had arrived since. */
     Q_INVOKABLE QString sessionStamp(const QString &sessionId) const;
+    /// A session's display title from the current lists (falling back to the roam
+    /// title cache), so a banner can name the chat a request belongs to. Empty when
+    /// the chat is not in either list.
+    Q_INVOKABLE QString sessionTitleFor(const QString &sessionId) const;
+    /// Layout the user dragged into place, persisted across restarts (grouse#106/#107).
+    Q_INVOKABLE int sidebarWidth() const;
+    Q_INVOKABLE void setSidebarWidth(int width);
+    Q_INVOKABLE int sidePanelWidth() const;
+    Q_INVOKABLE void setSidePanelWidth(int width);
+    Q_INVOKABLE QVariantMap panelSectionWeights() const;
+    Q_INVOKABLE void setPanelSectionWeights(const QVariantMap &weights);
     /** Append one line of QML-side timing to the same file the open timings go to.
      *
      *  PUBLIC on purpose: a Q_INVOKABLE declared in the private section is registered
@@ -553,6 +564,8 @@ public:
     Q_INVOKABLE QString permissionToolCallId() const;
     Q_INVOKABLE QString permissionRequestId() const { return permissionToolCallId(); }
     Q_INVOKABLE QString permissionOwner() const;
+    /// The display chat id the front permission belongs to (empty when unscoped).
+    Q_INVOKABLE QString permissionSessionId() const;
     Q_INVOKABLE int permissionCount() const;
     Q_INVOKABLE QString permissionTitle() const { return m_permTitle; }
     Q_INVOKABLE QVariantList permissionOptions() const { return m_permOptions; }
@@ -872,7 +885,7 @@ public:
         coreOnRecipeParams(QString(), QString(), parameters);
     }
     void coreOnElicitation(const QString &owner, const QString &requestId,
-                           const QString &schema);
+                           const QString &schema, const QString &sessionId = QString());
     void coreOnElicitation(const QString &schema) {
         coreOnElicitation(QString(), QString(), schema);
     }

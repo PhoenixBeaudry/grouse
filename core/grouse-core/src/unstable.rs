@@ -882,6 +882,30 @@ impl GrouseUnstable {
 }
 
 impl GrouseUnstable {
+    /// Display chat id for an elicitation request: `elicitation/create` carries its
+    /// ACP session scope as a top-level `sessionId` (raw on both wires), so a roam
+    /// peer's id needs this client's `roam:<label>:` namespace prefix to be openable.
+    fn elicitation_session_id(owner: &SessionOwner, params: &Value) -> String {
+        let raw = params
+            .get("sessionId")
+            .or_else(|| params.get("session_id"))
+            .or_else(|| params.get("session"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if raw.is_empty() {
+            return String::new();
+        }
+        if raw.starts_with("roam:") {
+            return raw.to_string();
+        }
+        if owner.kind == "roam" && !owner.label.is_empty() {
+            format!("roam:{}:{}", owner.label, raw)
+        } else {
+            raw.to_string()
+        }
+    }
+
     /// Fan out a server→client request to the listener: recipe-params and
     /// elicitation ride the raw JSON so the UI can render a form (CONTRACT §5).
     /// Both the owning wire and the reply key go with it — the client must
@@ -900,7 +924,8 @@ impl GrouseUnstable {
             }
             "elicitation/create" => {
                 let schema = params.get("requestedSchema").cloned().unwrap_or(Value::Null);
-                listener.on_elicitation(owner, request_id, schema.to_string());
+                let session_id = Self::elicitation_session_id(&owner, &params);
+                listener.on_elicitation(owner, request_id, schema.to_string(), session_id);
             }
             _ => {}
         }
@@ -1390,7 +1415,7 @@ mod tests {
     enum Ev {
         Export(String),
         RecipeParams(SessionOwner, String, String),
-        Elicitation(SessionOwner, String, String),
+        Elicitation(SessionOwner, String, String, String),
         CompactionStatus(String),
         Usage(i64, i64, f64),
         MessageUsage(u64, u64, u64, f64),
@@ -1433,8 +1458,8 @@ mod tests {
         fn on_recipe_params(&self, owner: SessionOwner, request_id: String, parameters: String) {
             self.events.lock().push(Ev::RecipeParams(owner, request_id, parameters));
         }
-        fn on_elicitation(&self, owner: SessionOwner, request_id: String, schema: String) {
-            self.events.lock().push(Ev::Elicitation(owner, request_id, schema));
+        fn on_elicitation(&self, owner: SessionOwner, request_id: String, schema: String, session_id: String) {
+            self.events.lock().push(Ev::Elicitation(owner, request_id, schema, session_id));
         }
         fn on_compaction_status(&self, message: String) {
             self.events.lock().push(Ev::CompactionStatus(message));
@@ -2912,7 +2937,11 @@ mod tests {
             "elicitation/create",
             owner.clone(),
             "req-43".into(),
-            json!({"mode": "form", "requestedSchema": {"title": "Ask", "properties": {}}}),
+            json!({
+                "mode": "form",
+                "sessionId": "s-main",
+                "requestedSchema": {"title": "Ask", "properties": {}}
+            }),
         );
 
         assert_eq!(
@@ -2920,9 +2949,36 @@ mod tests {
             vec![Ev::Elicitation(
                 owner,
                 "req-43".into(),
-                "{\"title\":\"Ask\",\"properties\":{}}".to_string()
+                "{\"title\":\"Ask\",\"properties\":{}}".to_string(),
+                "s-main".to_string()
             )],
-            "the requestedSchema, its owner and its reply key ride on_elicitation"
+            "the requestedSchema, its owner, its reply key and its owning chat ride on_elicitation"
+        );
+    }
+
+    #[test]
+    fn elicitation_session_id_is_prefixed_for_a_roam_peer() {
+        let _guard = TEST_LOCK.lock();
+        let rec = Arc::new(RecordingListener::default());
+        let owner = SessionOwner { kind: "roam".into(), label: "desk".into() };
+
+        GrouseUnstable::dispatch_server_request(
+            &rec,
+            "elicitation/create",
+            owner.clone(),
+            "req-44".into(),
+            json!({"mode": "form", "sessionId": "abc123", "requestedSchema": {}}),
+        );
+
+        assert_eq!(
+            rec.events(),
+            vec![Ev::Elicitation(
+                owner,
+                "req-44".into(),
+                "{}".to_string(),
+                "roam:desk:abc123".to_string()
+            )],
+            "a peer's raw ACP session id becomes the display id the client can open"
         );
     }
 

@@ -48,20 +48,29 @@ impl RoamPeer {
     /// `respond_recipe_params`/`respond_elicitation` regardless of which wire
     /// asked, so declaring the capability on a peer now means it works there.
     pub(crate) fn on_server_request(&self, method: &str, params: &Value, responder: Responder<Value>) {
+        // A peer's params carry the peer's RAW session id (never prefixed), so
+        // inferring the owner from them labelled every peer form "main". Stamp
+        // this connection's real owner — the same one permissions use.
+        let owner = crate::SessionOwner {
+            kind: "roam".into(),
+            label: self.label().to_string(),
+        };
         match method {
             "_goose/unstable/session/recipe/request-params" => {
-                crate::spine::park_server_request(
+                crate::spine::park_server_request_on(
                     PendingRequest::RecipeParams,
                     method,
                     params,
+                    owner,
                     responder,
                 );
             }
             "elicitation/create" => {
-                crate::spine::park_server_request(
+                crate::spine::park_server_request_on(
                     PendingRequest::Elicitation,
                     method,
                     params,
+                    owner,
                     responder,
                 );
             }

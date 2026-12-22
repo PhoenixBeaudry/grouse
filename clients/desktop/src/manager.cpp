@@ -757,6 +757,49 @@ QString Manager::sessionStamp(const QString &sessionId) const
 {
     return m_chat.sessionStamp(sessionId);
 }
+int Manager::sidebarWidth() const
+{
+    return m_settings.sidebarWidth();
+}
+void Manager::setSidebarWidth(int width)
+{
+    m_settings.setSidebarWidth(width);
+}
+int Manager::sidePanelWidth() const
+{
+    return m_settings.sidePanelWidth();
+}
+void Manager::setSidePanelWidth(int width)
+{
+    m_settings.setSidePanelWidth(width);
+}
+QVariantMap Manager::panelSectionWeights() const
+{
+    return m_settings.panelSectionWeights();
+}
+void Manager::setPanelSectionWeights(const QVariantMap &weights)
+{
+    m_settings.setPanelSectionWeights(weights);
+}
+QString Manager::sessionTitleFor(const QString &sessionId) const
+{
+    if (sessionId.isEmpty())
+        return {};
+    if (sessionId == m_currentSessionId && !m_currentSessionTitle.isEmpty())
+        return m_currentSessionTitle;
+    const QString roam = m_roamTitles.value(sessionId);
+    if (!roam.isEmpty())
+        return roam;
+    for (const auto &v : m_sessions) {
+        const QVariantMap s = v.toMap();
+        if (s.value("sessionId").toString() == sessionId) {
+            const QString title = s.value("title").toString();
+            if (!title.isEmpty())
+                return title;
+        }
+    }
+    return {};
+}
 void Manager::refreshSession()
 {
     m_chat.refreshSession();
@@ -1650,6 +1693,12 @@ QString Manager::permissionOwner() const
         : m_permissionQueue.first().toMap().value("ownerLabel").toString();
 }
 
+QString Manager::permissionSessionId() const
+{
+    return m_permissionQueue.isEmpty() ? QString()
+        : m_permissionQueue.first().toMap().value("sessionId").toString();
+}
+
 int Manager::permissionCount() const
 {
     return m_permissionQueue.size();
@@ -2373,7 +2422,7 @@ void Manager::coreOnRecipeParams(const QString &owner, const QString &requestId,
 }
 
 void Manager::coreOnElicitation(const QString &owner, const QString &requestId,
-                                const QString &schema)
+                                const QString &schema, const QString &sessionId)
 {
     // elicitation/create, form mode: a tool wants structured input mid-turn.
     // Same shape as Android's ElicitationSheet — booleans, choices, typed text.
@@ -2416,6 +2465,9 @@ void Manager::coreOnElicitation(const QString &owner, const QString &requestId,
     form["message"] = o.value("description").toString();
     form["recipeParams"] = false;
     form["owner"] = where;
+    // The chat the form belongs to (display id, empty for a server that did not
+    // scope it) — routing uses this, not the label string above.
+    form["sessionId"] = sessionId;
     form["requestId"] = requestId.isEmpty()
         ? QStringLiteral("legacy-%1").arg(m_formQueue.size()) : requestId;
     form["wireRequestId"] = requestId;

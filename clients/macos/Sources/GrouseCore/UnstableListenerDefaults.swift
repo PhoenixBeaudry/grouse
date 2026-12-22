@@ -21,6 +21,9 @@ public extension GrouseUnstableListener {
     func onRecipeParams(owner: SessionOwner, requestId: String, parameters: String) {}
     func onElicitation(owner: String, requestId: String, schema: String) {}
     func onElicitation(owner: SessionOwner, requestId: String, schema: String) {}
+    // ABI 31: the form carries the display chat id it belongs to.
+    func onElicitation(owner: String, requestId: String, schema: String, sessionId: String) {}
+    func onElicitation(owner: SessionOwner, requestId: String, schema: String, sessionId: String) {}
     func onCompactionStatus(message: String) {}
     func onUsage(used: Int64, size: Int64, cost: Double) {}
     func onMessageUsage(outputTokens: UInt64, elapsedMs: UInt64,

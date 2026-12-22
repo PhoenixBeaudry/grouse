@@ -1,5 +1,5 @@
 // SessionListModel: the sidebar's grouped session list. Behaviors that matter:
-// group headers (project / chats / peer), recency sort, collapse/expand,
+// group headers (project / chats), recency sort, collapse/expand,
 // cwdFor() (the source of cwd for session/load — never guessed), and the
 // no-op guard that stops an unchanged list from resetting the ListView.
 
@@ -21,7 +21,7 @@ private slots:
     void projectCollapseHidesOnlyItsSessions();
     void cwdForFindsCwd();
     void unknownProjectSortsLastAndFallsBackToId();
-    void peerSessionsGroupLast();
+    void peerSessionsStayOutOfTheMainList();
     void unchangedListDoesNotResetModel();
     void collapsedSectionsRoundTrip();
     void devRoleFollowsTheSessionMode();
@@ -219,19 +219,21 @@ void TstSessionListModel::unknownProjectSortsLastAndFallsBackToId()
     QCOMPARE(rowAt(model, 4).value("sessionId").toString(), QStringLiteral("s-mystery"));
 }
 
-void TstSessionListModel::peerSessionsGroupLast()
+void TstSessionListModel::peerSessionsStayOutOfTheMainList()
 {
+    // Roam peer sessions ride the core's merged list but belong to the Roam tab
+    // (grouse#108); the Main chats list renders local sessions only.
     SessionListModel model;
     model.setSessions(QVariantList{
         session(QStringLiteral("roam:alice:abc"), QStringLiteral("Remote"), QStringLiteral("2026-08-01"),
-                QString(), QStringLiteral("alice")),
+                QString(), QStringLiteral("alice"), QStringLiteral("/peer/cwd")),
         session(QStringLiteral("local"), QStringLiteral("Local"), QStringLiteral("2026-08-02")),
     });
-    QCOMPARE(model.rowCount(), 4);
+    QCOMPARE(model.rowCount(), 2);
     QCOMPARE(rowAt(model, 0).value("section").toString(), QStringLiteral("chats"));
-    QCOMPARE(rowAt(model, 2).value("section").toString(), QStringLiteral("peer:alice"));
-    QCOMPARE(rowAt(model, 2).value("title").toString(), QStringLiteral("alice"));
-    QCOMPARE(rowAt(model, 3).value("sessionId").toString(), QStringLiteral("roam:alice:abc"));
+    QCOMPARE(rowAt(model, 1).value("sessionId").toString(), QStringLiteral("local"));
+    // The raw list is still available for id lookups (open routing / cwdFor).
+    QCOMPARE(model.cwdFor(QStringLiteral("roam:alice:abc")), QStringLiteral("/peer/cwd"));
 }
 
 void TstSessionListModel::unchangedListDoesNotResetModel()

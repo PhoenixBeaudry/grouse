@@ -65,6 +65,8 @@ private slots:
     void appUrlsAreSessionScopedAndRevokedOnRefetch();
     void permissionQueueKeepsEachRequestAndOwner();
     void formQueueKeepsEachRequestAndOwner();
+    void elicitationCarriesOwningSessionId();
+    void desktopLayoutStatePersistsAndClamps();
     void cardPinStatusIsFormattedAndActionable();
     void activityLanesAreGroupedNewestFirst();
     void gooseConfigInvokablesMaskSecretsWithoutCore();
@@ -743,7 +745,7 @@ void TstManager::fileCardKeyIsSessionScoped()
     QCOMPARE(older.value(QStringLiteral("key")).toString(), mgr.fileCardKey(other, path));
 }
 
-/** One merged list from the core; the model groups by the core's owner answer. */
+/** One merged list from the core; the Main list keeps local chats only (grouse#108). */
 void TstManager::unifiedSessionListGroupsByCoreOwner()
 {
     Manager mgr;
@@ -756,10 +758,17 @@ void TstManager::unifiedSessionListGroupsByCoreOwner()
     auto *m = qobject_cast<SessionListModel *>(mgr.sessionsModel());
     QVERIFY(m != nullptr);
     QStringList sections;
-    for (int r = 0; r < m->rowCount(); ++r)
+    QStringList ids;
+    for (int r = 0; r < m->rowCount(); ++r) {
         sections << m->data(m->index(r, 0), SessionListModel::SectionRole).toString();
+        ids << m->data(m->index(r, 0), SessionListModel::SessionIdRole).toString();
+    }
     QVERIFY(sections.contains(QStringLiteral("proj:hacking")));
-    QVERIFY2(sections.contains(QStringLiteral("peer:Phaethon")), qPrintable(sections.join('|')));
+    QVERIFY2(!sections.join('|').contains(QStringLiteral("peer:")), qPrintable(sections.join('|')));
+    QVERIFY(ids.contains(QStringLiteral("local-1")));
+    QVERIFY(!ids.contains(QStringLiteral("roam:Phaethon:peer-1")));
+    // The merged list still backs id lookups (roam titles, open routing).
+    QVERIFY(!mgr.sessionTitleFor(QStringLiteral("roam:Phaethon:peer-1")).isEmpty());
 }
 
 /**
@@ -909,6 +918,7 @@ void TstManager::permissionQueueKeepsEachRequestAndOwner()
     QCOMPARE(mgr.permissionCount(), 2);
     QCOMPARE(mgr.permissionToolCallId(), QStringLiteral("req-1"));
     QCOMPARE(mgr.permissionRequestId(), QStringLiteral("req-1"));
+    QCOMPARE(mgr.permissionSessionId(), QStringLiteral("roam:nas:s1"));
     QCOMPARE(mgr.permissionOwner(), QStringLiteral("roam:nas"));
     QVERIFY2(mgr.permissionTitle().contains(QStringLiteral("roam:nas")),
              qPrintable(mgr.permissionTitle()));
@@ -1207,3 +1217,66 @@ void TstManager::providerInventoryEmptyClearsAndMalformedKeeps()
 
 QTEST_MAIN(TstManager)
 #include "tst_manager.moc"
+
+/** ABI 31: an elicitation carries the display chat id it belongs to, and the
+ *  title lookup can name that chat for the banner (grouse#104). */
+void TstManager::elicitationCarriesOwningSessionId()
+{
+    Manager mgr;
+    mgr.coreOnSessions(QStringLiteral(
+        R"([{"id":"s-home","title":"Kitchen remodel","updated_at":"2026-12-22T09:00:00Z"}])"));
+    mgr.coreOnElicitation(QStringLiteral(R"({"kind":"main","label":"main"})"),
+                          QStringLiteral("req-9"),
+                          QStringLiteral(R"({"title":"Pick one","properties":{"go":{"type":"boolean"}}})"),
+                          QStringLiteral("s-home"));
+    const QVariantMap form = mgr.pendingForm().toMap();
+    QCOMPARE(form.value(QStringLiteral("requestId")).toString(), QStringLiteral("req-9"));
+    QCOMPARE(form.value(QStringLiteral("sessionId")).toString(), QStringLiteral("s-home"));
+    QCOMPARE(mgr.sessionTitleFor(QStringLiteral("s-home")), QStringLiteral("Kitchen remodel"));
+    QVERIFY(mgr.sessionTitleFor(QStringLiteral("missing")).isEmpty());
+}
+
+/** Sidebar/panel widths and side-panel section weights survive a restart and are
+ *  clamped to sane bounds (grouse#106/#107). */
+void TstManager::desktopLayoutStatePersistsAndClamps()
+{
+    static QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.path());
+
+    {
+        Manager mgr;
+        QCOMPARE(mgr.sidebarWidth(), 320);
+        QCOMPARE(mgr.sidePanelWidth(), 340);
+        mgr.setSidebarWidth(410);
+        mgr.setSidePanelWidth(470);
+
+        Manager other;
+        QCOMPARE(other.sidebarWidth(), 410);
+        QCOMPARE(other.sidePanelWidth(), 470);
+
+        // Out-of-range values clamp instead of stranding a pane off screen.
+        other.setSidebarWidth(5000);
+        other.setSidePanelWidth(10);
+        QCOMPARE(other.sidebarWidth(), 520);
+        QCOMPARE(other.sidePanelWidth(), 260);
+
+        mgr.setPanelSectionWeights({{QStringLiteral("context"), 2.5},
+                                    {QStringLiteral("tools"), 0.75},
+                                    {QStringLiteral("activity"), 1.0}});
+        Manager third;
+        const QVariantMap w = third.panelSectionWeights();
+        QCOMPARE(w.value(QStringLiteral("context")).toDouble(), 2.5);
+        QCOMPARE(w.value(QStringLiteral("tools")).toDouble(), 0.75);
+        QCOMPARE(w.value(QStringLiteral("activity")).toDouble(), 1.0);
+
+        // A zero/negative/garbage weight falls back to the default share.
+        mgr.setPanelSectionWeights({{QStringLiteral("context"), 0.0},
+                                    {QStringLiteral("tools"), -2.0},
+                                    {QStringLiteral("activity"), QStringLiteral("bad")}});
+        const QVariantMap clean = mgr.panelSectionWeights();
+        QCOMPARE(clean.value(QStringLiteral("context")).toDouble(), 1.0);
+        QCOMPARE(clean.value(QStringLiteral("tools")).toDouble(), 1.0);
+        QCOMPARE(clean.value(QStringLiteral("activity")).toDouble(), 1.0);
+    }
+}

@@ -66,6 +66,86 @@ Controls.ApplicationWindow {
     property bool newChatDevMode: false
     onSidebarTabChanged: if (sidebarTab !== "main") newChatDevMode = false
 
+    // ---- pending server requests: route to their owning chat (grouse#104) ----
+    // A request whose chat is the one on screen opens its dialog; a request for another
+    // chat (or arriving while My Day / landing is showing) surfaces as a small top
+    // banner that opens that chat. Dismissing the banner leaves the request queued —
+    // opening its chat later still shows the dialog there.
+    property string requestBannerKind: ""          // "" | "permission" | "form"
+    property string requestBannerRequestId: ""
+    property string requestBannerSessionId: ""
+    property string requestBannerTitle: ""
+    property string dismissedPermissionId: ""
+    property string dismissedFormId: ""
+
+    function chatVisibleForRequests() {
+        return !Mgr.landingPage && !Mgr.myDayVisible && Mgr.currentSessionId.length > 0
+    }
+    function requestBelongsToVisibleChat(sessionId, alwaysInline) {
+        if (alwaysInline === true) return true
+        if (!sessionId || sessionId.length === 0) return true   // no chat to route to
+        return root.chatVisibleForRequests() && sessionId === Mgr.currentSessionId
+    }
+    function requestChatName(sessionId, ownerLabel) {
+        const title = sessionId.length > 0 ? Mgr.sessionTitleFor(sessionId) : ""
+        if (title.length > 0) return title
+        if (ownerLabel && ownerLabel.length > 0) return ownerLabel
+        return qsTr("another chat")
+    }
+    function openPermissionForFront() {
+        permissionDialog.pendingToolCallId = Mgr.permissionToolCallId()
+        permissionDialog.appTitle = Mgr.permissionTitle()
+        // Assigned, not bound: `Mgr.permissionOptions()` is an invokable, so a binding
+        // would be evaluated once at start-up (empty) — see PermissionDialog.qml.
+        permissionDialog.options = Mgr.permissionOptions()
+        if (!permissionDialog.opened) permissionDialog.open()
+    }
+    function syncPendingRequests() {
+        const pId = Mgr.permissionRequestId()
+        const pSession = pId.length > 0 ? Mgr.permissionSessionId() : ""
+        const pInline = pId.length > 0 && root.requestBelongsToVisibleChat(pSession, false)
+        if (pInline && permissionDialog.pendingToolCallId !== pId) root.openPermissionForFront()
+
+        const form = Mgr.pendingForm
+        const hasForm = form && form.fields !== undefined && form.fields.length >= 0
+            && Object.keys(form).length > 0
+        const fSession = hasForm && form.sessionId ? form.sessionId : ""
+        const fInline = hasForm && root.requestBelongsToVisibleChat(fSession, form.recipeParams === true)
+        if (fInline) {
+            if (!formDialog.opened) formDialog.open()
+        } else if (!hasForm && formDialog.opened) {
+            formDialog.close()
+        }
+
+        root.requestBannerKind = ""
+        root.requestBannerRequestId = ""
+        root.requestBannerSessionId = ""
+        root.requestBannerTitle = ""
+        if (pId.length > 0 && !pInline && pId !== root.dismissedPermissionId) {
+            root.requestBannerKind = "permission"
+            root.requestBannerRequestId = pId
+            root.requestBannerSessionId = pSession
+            root.requestBannerTitle = root.requestChatName(pSession, Mgr.permissionOwner())
+        } else if (hasForm && !fInline && form.requestId !== root.dismissedFormId) {
+            root.requestBannerKind = "form"
+            root.requestBannerRequestId = form.requestId
+            root.requestBannerSessionId = fSession
+            root.requestBannerTitle = root.requestChatName(fSession, form.owner ? form.owner : "")
+        }
+    }
+    function reviewPendingRequest() {
+        if (root.requestBannerSessionId.length > 0)
+            Mgr.openSession(root.requestBannerSessionId)
+        root.syncPendingRequests()
+    }
+    function dismissPendingBanner() {
+        if (root.requestBannerKind === "permission")
+            root.dismissedPermissionId = root.requestBannerRequestId
+        else if (root.requestBannerKind === "form")
+            root.dismissedFormId = root.requestBannerRequestId
+        root.syncPendingRequests()
+    }
+
     // True while startup is actively connecting / loading the session list;
     // drives the sidebar's "Loading sessions…" overlay.
     function startingUp() {
@@ -113,15 +193,21 @@ Controls.ApplicationWindow {
     }
 
     Controls.SplitView {
+        id: rootSplit
         anchors.fill: parent
         orientation: Qt.Horizontal
+        // Persist the sidebar width after the user finishes dragging the divider
+        // (grouse#107). Saving only when `resizing` ends keeps a window resize
+        // (which may clamp the pane) from overwriting the user's chosen width.
+        onResizingChanged: if (!resizing) Mgr.setSidebarWidth(Math.round(sidebarPane.width))
 
         // ----- left sidebar: controls + session list -----
         // SplitView renders a native resize handle on the shared edge and sizes
         // this panel, so no manual border/separator (that drew a hard black
         // outline and sat off-alignment in non-native themes).
         Rectangle {
-            SplitView.preferredWidth: 320
+            id: sidebarPane
+            SplitView.preferredWidth: Mgr.sidebarWidth()
             SplitView.minimumWidth: 240
             SplitView.maximumWidth: 520
             SplitView.fillHeight: true
@@ -1055,40 +1141,85 @@ Controls.ApplicationWindow {
                     onClicked: connectDialog.open()
                 }
             }
+
+            // A request for another chat (grouse#104): a small top banner instead of a
+            // modal over the wrong conversation. Matches the phone's banner.
+            Rectangle {
+                id: requestBanner
+                visible: root.requestBannerKind.length > 0
+                z: 100
+                anchors.top: parent.top
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.topMargin: Kirigami.Units.smallSpacing
+                width: Math.min(480, parent.width - Kirigami.Units.smallSpacing * 4)
+                height: requestBannerRow.implicitHeight + Kirigami.Units.smallSpacing * 2
+                radius: Kirigami.Units.smallSpacing
+                color: Kirigami.Theme.alternateBackgroundColor
+                border.width: 1
+                border.color: Kirigami.Theme.separatorColor ? Kirigami.Theme.separatorColor
+                                                               : Kirigami.Theme.disabledTextColor
+
+                RowLayout {
+                    id: requestBannerRow
+                    anchors.fill: parent
+                    anchors.margins: Kirigami.Units.smallSpacing
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        source: "dialog-information"
+                        implicitWidth: Kirigami.Units.iconSizes.small
+                        implicitHeight: Kirigami.Units.iconSizes.small
+                        color: Kirigami.Theme.highlightColor
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: (root.requestBannerKind === "form"
+                               ? qsTr("Input needed in “%1”")
+                               : qsTr("Approval needed in “%1”")).arg(root.requestBannerTitle)
+                    }
+                    Controls.Button {
+                        text: qsTr("Review")
+                        onClicked: root.reviewPendingRequest()
+                    }
+                    Controls.ToolButton {
+                        icon.name: "window-close"
+                        onClicked: root.dismissPendingBanner()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Dismiss")
+                        Accessible.name: ToolTip.text
+                    }
+                }
+            }
         }
     }
 
     Connections {
         target: Mgr
         function onPermissionRequested() {
-            permissionDialog.pendingToolCallId = Mgr.permissionToolCallId()
-            permissionDialog.appTitle = Mgr.permissionTitle()
-            // Assigned, not bound: `Mgr.permissionOptions()` is an invokable, so a
-            // binding on it would be evaluated once at start-up (empty) and the dialog
-            // would never show the server's own answers — see PermissionDialog.qml.
-            permissionDialog.options = Mgr.permissionOptions()
-            permissionDialog.open()
+            root.syncPendingRequests()
         }
         // A form the server is parked on (elicitation or recipe parameters).
-        // Opened from here, not from a binding, so an ALREADY-OPEN form is not
-        // re-opened when a second request of the other family arrives.
         function onPendingFormChanged() {
-            if (Mgr.pendingForm && Mgr.pendingForm.fields !== undefined
-                    && Mgr.pendingForm.fields.length >= 0
-                    && Object.keys(Mgr.pendingForm).length > 0) {
-                if (!formDialog.opened) formDialog.open()
-            } else if (formDialog.opened) {
-                formDialog.close()
-            }
+            root.syncPendingRequests()
         }
         // The dev switch belongs to the Main pane it sits in: opening any chat
         // (row click, keyboard Enter, deep link) takes the reader away from that
         // pane, so the next time they come back the row must read plain again —
         // the reset-on-reopen #56 asked for, in the only form a permanently
         // visible sidebar has. Creating via the row itself already clears it.
-        function onCurrentSessionIdChanged() {
+        // Also re-evaluate pending requests: opening a request's own chat must
+        // surface its dialog/form there.
+        function onCurrentSessionChanged() {
             if (Mgr.currentSessionId.length > 0)
                 root.newChatDevMode = false
+            root.syncPendingRequests()
+        }
+        function onLandingChanged() {
+            root.syncPendingRequests()
+        }
+        function onMyDayVisibleChanged() {
+            root.syncPendingRequests()
         }
         // Roam is opt-in; if it is switched off while its pane is showing, fall
         // back to Main rather than leave an orphaned hidden tab selected.
