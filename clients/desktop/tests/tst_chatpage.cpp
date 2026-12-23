@@ -62,6 +62,7 @@ class ChatMgrStub : public QObject
     Q_PROPERTY(QVariantList toolGroups READ toolGroups NOTIFY changed)
     Q_PROPERTY(QVariantList contextReport READ contextReport NOTIFY changed)
     Q_PROPERTY(QVariantMap contextReportTotal READ contextReportTotal NOTIFY changed)
+    Q_PROPERTY(bool contextReportPending READ contextReportPending NOTIFY changed)
 public:
     explicit ChatMgrStub(QObject *parent = nullptr)
         : QObject(parent)
@@ -103,6 +104,7 @@ public:
     QVariantList toolGroups() const { return {}; }
     QVariantList contextReport() const { return {}; }
     QVariantMap contextReportTotal() const { return {}; }
+    bool contextReportPending() const { return false; }
 
     // ---- test control ----------------------------------------------------
     /// Mirror an open as the controller + core paint do: the session id changes
@@ -224,6 +226,7 @@ public:
     Q_INVOKABLE void refreshToolGroups() {}
     Q_INVOKABLE void compactConversation() {}
     Q_INVOKABLE void requestContextReport() {}
+    Q_INVOKABLE void refreshContextReport() {}
     Q_INVOKABLE void discoverToolGroup(const QString &) {}
     Q_INVOKABLE void setSessionExtensionEnabled(const QString &, bool) {}
     Q_INVOKABLE void setSessionToolEnabled(const QString &, const QString &, bool) {}

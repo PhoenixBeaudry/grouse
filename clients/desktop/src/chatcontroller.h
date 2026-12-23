@@ -7,6 +7,7 @@
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -30,7 +31,10 @@ class ChatController
 public:
     struct PendingSend {
         QString text;
-        QVariantList images;
+        /// Image file paths, not encoded blocks: the bytes are read and
+        /// base64-encoded on the core worker when the prompt actually goes out
+        /// (grouse#53), so queueing a photo send never touches the UI thread.
+        QStringList images;
         QStringList files;
         QString sessionId;
         int id = 0;
@@ -81,8 +85,14 @@ public:
 
     // --- turns / queue -------------------------------------------------------
     void sendPrompt(const QString &text, const QVariantList &files);
-    void dispatchSend(const QString &text, const QVariantList &blocks,
-                      const QStringList &files = {});
+    /// Text-only convenience for Manager's internal sends (`/clear`, an issue's
+    /// opening line); attachments go through sendPrompt().
+    void dispatchSend(const QString &text, const QStringList &files = {});
+    /// Queue a send without reading/encoding attachments on the UI thread:
+    /// `imagePaths` are image files (encoded on the core worker), `files` are
+    /// paths the core uploads.
+    void dispatchSendPrepared(const QString &text, const QStringList &imagePaths,
+                              const QStringList &files);
     bool wireUpForCurrentChat() const;
     void cancelTurn();
     void compactConversation();

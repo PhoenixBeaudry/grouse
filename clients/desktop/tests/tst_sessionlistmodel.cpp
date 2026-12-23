@@ -102,6 +102,10 @@ void TstSessionListModel::groupsProjectsThenChats()
     QCOMPARE(h1.value("title").toString(), QStringLiteral("Alpha"));
     QCOMPARE(h1.value("count").toInt(), 1);
     QCOMPARE(rowAt(model, 2).value("sessionId").toString(), QStringLiteral("s-proj-1"));
+    // Session rows carry the section they are nested under too: the sidebar
+    // delegate's indent depends on it (grouse#115).
+    QCOMPARE(rowAt(model, 2).value("section").toString(), QStringLiteral("proj:p1"));
+    QCOMPARE(rowAt(model, 4).value("section").toString(), QStringLiteral("chats"));
 
     const QVariantMap h3 = rowAt(model, 3);
     QCOMPARE(h3.value("section").toString(), QStringLiteral("chats"));

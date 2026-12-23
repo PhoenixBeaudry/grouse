@@ -2245,10 +2245,6 @@ impl Core {
         files: Vec<crate::attachments::UploadedFile>,
         expect: Option<SendExpect>,
     ) {
-        // Rescale outbound images BEFORE routing or queueing: one transform
-        // covers the wire payload, the echoed row and the transcripts, no
-        // matter which path the prompt takes from here.
-        let prompt = self.apply_image_policy(prompt);
         // The prompt names its chat. The UI sends only for the chat it shows,
         // but a queue drain may target a background chat — routing by `expect`
         // is what lets one chat's turn proceed while another waits.
@@ -2354,9 +2350,6 @@ impl Core {
         files: Vec<Arc<dyn FileSource>>,
         expect: Option<SendExpect>,
     ) {
-        // The image policy runs here too, before any routing, so one transform
-        // still covers the wire payload, the echoed row and the transcript.
-        let prompt = self.apply_image_policy(prompt);
         if files.is_empty() {
             self.send_prompt(prompt, expect);
             return;
@@ -3709,7 +3702,53 @@ impl Core {
 
     /// `echo` draws the prompt's own row at send time. FALSE for the advisor's follow-up: its
     /// text is the notes again, and the notes are already rows.
+    ///
+    /// The outbound image policy decodes, resizes and re-encodes every image —
+    /// hundreds of milliseconds per photo — so it runs on the runtime, never the
+    /// caller's thread (clients call this from their UI thread; grouse#53). The
+    /// session is marked busy synchronously, BEFORE that work is queued, so a
+    /// second send (a double-tap on Send) is parked behind this turn instead of
+    /// racing the rescale and starting a second one.
     fn spawn_prompt_inner(
+        &self,
+        owner: Arc<dyn crate::session::ChatEndpoint>,
+        session_id: String,
+        prompt: Prompt,
+        files: Vec<crate::attachments::UploadedFile>,
+        echo: bool,
+    ) {
+        {
+            let mut state = self.inner.state.lock();
+            state.in_flight.insert(session_id.clone());
+            state.incomplete.insert(session_id.clone());
+        }
+        // Only an image that the policy would actually process is worth a hop
+        // through the runtime: for text (and when rescaling is off) send now,
+        // keeping cancel/steer ordering unchanged.
+        let work = self
+            .inner
+            .image_rescale
+            .load(std::sync::atomic::Ordering::Relaxed)
+            && prompt
+                .blocks
+                .iter()
+                .any(|b| matches!(b, crate::PromptBlock::Image { .. }));
+        if !work {
+            self.send_prompt_now(owner, session_id, prompt, files, echo);
+            return;
+        }
+        let core = self.clone();
+        crate::roam::runtime().spawn(async move {
+            // Runs before the echo and the wire payload so both carry the same
+            // rescaled bytes.
+            let prompt = core.apply_image_policy(prompt);
+            core.send_prompt_now(owner, session_id, prompt, files, echo);
+        });
+    }
+
+    /// The rest of a send, after the image policy has run on the runtime: echo,
+    /// mark the turn's start, and put `session/prompt` on the wire.
+    fn send_prompt_now(
         &self,
         owner: Arc<dyn crate::session::ChatEndpoint>,
         session_id: String,
@@ -3774,12 +3813,8 @@ impl Core {
             // A marker left by a remote touch before an earlier turn ended is
             // stale now: this is a NEW local turn with its own stamp story.
             state.touched_during_turn.remove(&session_id);
-            // Only THIS session is busy; a turn elsewhere is unrelated.
-            state.in_flight.insert(session_id.clone());
-            // The turn's rows are not final until it ends: mark THIS session
-            // incomplete so a save or reconnect in the meantime cannot treat it
-            // as a settled copy.
-            state.incomplete.insert(session_id.clone());
+            // `in_flight` / `incomplete` were set synchronously in
+            // `spawn_prompt_inner`, before the image policy was queued.
         }
         let displayed = self
             .inner

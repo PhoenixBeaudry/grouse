@@ -3173,6 +3173,10 @@ id: attachRow
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
                     Layout.topMargin: Kirigami.Units.smallSpacing
+                    // Keep the parked card off the composer below: pageColumn and
+                    // chatBody have zero spacing, so without this the card's border
+                    // touched the input bar (grouse#113). Mirrors the top gap.
+                    Layout.bottomMargin: Kirigami.Units.smallSpacing
                     spacing: Kirigami.Units.smallSpacing
                     visible: queuedRepeater.count > 0
                     // No container-level slide here: `implicitHeight` is READ-ONLY, and a

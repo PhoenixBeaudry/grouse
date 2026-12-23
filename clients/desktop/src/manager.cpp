@@ -69,6 +69,20 @@ QString secretConfigMask()
 // secret of the same name. Strip the transport marker before touching the map.
 constexpr QLatin1String kSecretConfigPrefix("secret:");
 constexpr QLatin1String kPlainConfigPrefix("config:");
+
+class ProbeTask : public QRunnable
+{
+public:
+    explicit ProbeTask(std::function<void()> fn) : m_fn(std::move(fn)) { setAutoDelete(true); }
+    void run() override
+    {
+        if (m_fn)
+            m_fn();
+    }
+
+private:
+    std::function<void()> m_fn;
+};
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -103,6 +117,8 @@ Manager::Manager(QObject *parent)
     // leave the wrong chat's transcript on screen.
     m_io = new QThreadPool(this);
     m_io->setMaxThreadCount(1);
+    m_probes = new QThreadPool(this);
+    m_probes->setMaxThreadCount(1);
 
     // Stall detector. Every number we have so far says the OPEN is cheap (worker 0ms)
     // while the transcript appears ~300-400ms later; what that cannot say is whether
@@ -199,6 +215,19 @@ Manager::Manager(QObject *parent)
         emit tasksChanged();
     });
 
+    // The context/report RPC has a 120 s timeout in the core; a server that
+    // predates the method never answers at all. Release the pending state a
+    // little after that so the refresh control cannot spin forever (grouse#112).
+    m_contextReportWatchdog = new QTimer(this);
+    m_contextReportWatchdog->setSingleShot(true);
+    m_contextReportWatchdog->setInterval(125000);
+    connect(m_contextReportWatchdog, &QTimer::timeout, this, [this] {
+        if (!m_contextReportPending)
+            return;
+        m_contextReportPending = false;
+        emit contextReportChanged();
+    });
+
     // The core is the sole wire path. dlopen + resolve on first use.
     CoreBridge *bridge = CoreBridge::instance();
     m_bridge = bridge;
@@ -231,6 +260,10 @@ Manager::~Manager()
     // queued work is dropped, and any task still running finishes against a handle
     // that is still alive until the bridge goes (it outlives this object).
     m_chat.waitForCore();
+    if (m_probes) {
+        m_probes->waitForDone(5000);
+        m_probes->clear();
+    }
 }
 
 
@@ -238,6 +271,15 @@ Manager::~Manager()
 void Manager::runOnCore(std::function<void()> work)
 {
     m_chat.runOnCore(work);
+}
+
+void Manager::runOnProbe(std::function<void()> work)
+{
+    if (!m_probes) {
+        work();
+        return;
+    }
+    m_probes->start(new ProbeTask(std::move(work)));
 }
 QString Manager::timingLogPath()
 {
@@ -823,11 +865,27 @@ void Manager::resetReloadProgress()
 
 void Manager::resetContextUsage()
 {
-    if (m_contextUsed == 0 && m_contextSize == 0)
-        return;
-    m_contextUsed = 0;
-    m_contextSize = 0;
-    emit contextChanged();
+    if (m_contextUsed != 0 || m_contextSize != 0) {
+        m_contextUsed = 0;
+        m_contextSize = 0;
+        emit contextChanged();
+    }
+    resetContextReport();
+}
+
+void Manager::resetContextReport()
+{
+    if (m_contextReportWatchdog)
+        m_contextReportWatchdog->stop();
+    const bool had = m_contextReportPending || !m_contextReportSession.isEmpty()
+                     || !m_contextReport.isEmpty() || !m_contextReportTotal.isEmpty();
+    ++m_contextReportRequest;
+    m_contextReportPending = false;
+    m_contextReportSession.clear();
+    m_contextReport.clear();
+    m_contextReportTotal.clear();
+    if (had)
+        emit contextReportChanged();
 }
 
 void Manager::coreOnReplayProgress(const QString &sessionId, int loaded, int total, bool done)
@@ -863,10 +921,9 @@ void Manager::sendPrompt(const QString &text, const QVariantList &images)
 {
     m_chat.sendPrompt(text, images);
 }
-void Manager::dispatchSend(const QString &text, const QVariantList &blocks,
-                           const QStringList &files)
+void Manager::dispatchSend(const QString &text, const QStringList &files)
 {
-    m_chat.dispatchSend(text, blocks, files);
+    m_chat.dispatchSend(text, files);
 }
 bool Manager::wireUpForCurrentChat() const
 {
@@ -951,7 +1008,13 @@ void Manager::exportSessionTo(const QString &sessionId, const QString &filePath)
         return;
     m_pendingExportPath = filePath;
     const QByteArray sid = sessionId.toUtf8();
-    m_bridge->api().grouse_unstable_export_session(m_bridge->handle(), sid.constData());
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    // session/export is a synchronous RPC; export can be large, so keep it off
+    // the UI thread (grouse#112 audit).
+    runOnCore([api, h, sid] {
+        api.grouse_unstable_export_session(h, sid.constData());
+    });
 }
 
 void Manager::unarchiveSession(const QString &sessionId)
@@ -1018,8 +1081,14 @@ void Manager::refreshSessions()
 
 void Manager::refreshProjects()
 {
-    if (m_bridge && m_bridge->isAvailable())
-        m_bridge->api().grouse_unstable_sources_list(m_bridge->handle(), "project");
+    if (!m_bridge || !m_bridge->isAvailable())
+        return;
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    const QByteArray type = QByteArrayLiteral("project");
+    runOnCore([api, h, type] {
+        api.grouse_unstable_sources_list(h, type.constData());
+    });
 }
 
 void Manager::createProject(const QString &name)
@@ -1036,8 +1105,12 @@ void Manager::createProject(const QString &name)
     const QByteArray type = QByteArrayLiteral("project");
     const QByteArray nm = n.toUtf8();
     const QByteArray empty = QByteArray();
-    m_bridge->api().grouse_unstable_sources_create(m_bridge->handle(), type.constData(),
-                                                   nm.constData(), empty.constData(), empty.constData());
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    runOnCore([api, h, type, nm, empty] {
+        api.grouse_unstable_sources_create(h, type.constData(), nm.constData(),
+                                           empty.constData(), empty.constData());
+    });
 }
 
 void Manager::deleteProject(const QString &nameOrPath)
@@ -1055,7 +1128,11 @@ void Manager::deleteProject(const QString &nameOrPath)
     if (!path.isEmpty()) {
         const QByteArray type = QByteArrayLiteral("project");
         const QByteArray p = path.toUtf8();
-        m_bridge->api().grouse_unstable_sources_delete(m_bridge->handle(), type.constData(), p.constData());
+        const CoreBridge::AimsApi api = m_bridge->api();
+        void *h = m_bridge->handle();
+        runOnCore([api, h, type, p] {
+            api.grouse_unstable_sources_delete(h, type.constData(), p.constData());
+        });
     }
 }
 
@@ -1064,15 +1141,21 @@ void Manager::moveSessionToProject(const QString &sessionId, const QString &proj
     if (!m_bridge || !m_bridge->isAvailable())
         return;
     const QByteArray sid = sessionId.toUtf8();
-    const QByteArray pid = projectId.isEmpty() ? QByteArray() : projectId.toUtf8();
-    m_bridge->api().grouse_unstable_session_project(m_bridge->handle(), sid.constData(),
-                                                    projectId.isEmpty() ? nullptr : pid.constData());
-    // The C call is synchronous (block_on), so the server has committed the move
-    // by the time it returns. Re-read sessions so the sidebar regroups the thread
-    // under its new project — the model keys each section off the session's
-    // projectId from session/list, and session_project only re-lists project
-    // sources, never sessions. (Android hides this by patching its list locally.)
-    refreshSessions();
+    const QByteArray pid = projectId.toUtf8();
+    const bool clear = projectId.isEmpty();
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    runOnCore([this, api, h, sid, pid, clear] {
+        api.grouse_unstable_session_project(h, sid.constData(),
+                                            clear ? nullptr : pid.constData());
+        // The C call is synchronous (block_on), so the server has committed the move
+        // by the time it returns. Re-read sessions so the sidebar regroups the thread
+        // under its new project — the model keys each section off the session's
+        // projectId from session/list, and session_project only re-lists project
+        // sources, never sessions. (Android hides this by patching its list locally.)
+        // Back onto the UI thread: model updates cannot run off-main.
+        QMetaObject::invokeMethod(this, [this] { refreshSessions(); }, Qt::QueuedConnection);
+    });
 }
 
 void Manager::newChatInProject(const QString &projectId)
@@ -1205,7 +1288,7 @@ void Manager::askAssistant(const QString &text)
         openSession(id);
     // `send` routes by the on-screen chat, so the thread has to be current first;
     // a prompt that cannot go out yet is parked by the core and flushed on Ready.
-    dispatchSend(text.trimmed(), {});
+    dispatchSend(text.trimmed());
 }
 
 void Manager::setDraft(const QString &text)
@@ -1322,8 +1405,12 @@ void Manager::saveProject(const QString &path, const QString &name,
     const QByteArray nm = name.toUtf8();
     const QByteArray d = description.toUtf8();
     const QByteArray c = content.toUtf8();
-    m_bridge->api().grouse_unstable_sources_update(m_bridge->handle(), type.constData(),
-                                                   p.constData(), nm.constData(), d.constData(), c.constData());
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    runOnCore([api, h, type, p, nm, d, c] {
+        api.grouse_unstable_sources_update(h, type.constData(), p.constData(),
+                                           nm.constData(), d.constData(), c.constData());
+    });
 }
 
 void Manager::deleteSkill(const QString &path)
@@ -1969,23 +2056,73 @@ void Manager::closeMyDay()
 
 void Manager::requestContextReport()
 {
+    // The lazy path (panel open / context expand): once this chat has a report, or
+    // one is already being measured, do not ask the server to tokenize again.
+    const QString sid = activeSessionId();
+    if (sid.isEmpty())
+        return;
+    if (m_contextReportSession == sid
+        && (m_contextReportPending || !m_contextReport.isEmpty()
+            || !m_contextReportTotal.isEmpty()))
+        return;
+    startContextReport(sid);
+}
+
+void Manager::refreshContextReport()
+{
+    // The explicit refresh button: always measure again, unless a measurement of
+    // this chat is already on its way (another queued tokenizer pass would only
+    // wait behind it on the single core worker).
+    const QString sid = activeSessionId();
+    if (sid.isEmpty())
+        return;
+    if (m_contextReportPending && m_contextReportSession == sid)
+        return;
+    startContextReport(sid);
+}
+
+void Manager::startContextReport(const QString &sessionId)
+{
     if (!m_bridge || !m_bridge->isAvailable()
         || !m_bridge->api().grouse_unstable_context_report) {
         return;
     }
-    const QString sid = activeSessionId();
-    if (sid.isEmpty())
-        return;
-    // Whatever was on screen belongs to the previous chat: clear it so the sheet cannot
-    // paint one chat's breakdown under another chat's donut. A server without the method
-    // simply never answers, and nothing is emitted.
-    if (!m_contextReport.isEmpty() || !m_contextReportTotal.isEmpty()) {
+    // A report from another chat must not paint under this chat's donut. When
+    // refreshing the SAME chat, keep the old breakdown visible until the new
+    // one lands; pending says it is being replaced.
+    if (m_contextReportSession != sessionId) {
         m_contextReport.clear();
         m_contextReportTotal.clear();
-        emit contextReportChanged();
     }
-    const QByteArray id = sid.toUtf8();
-    m_bridge->api().grouse_unstable_context_report(m_bridge->handle(), id.constData());
+    m_contextReportSession = sessionId;
+    m_contextReportPending = true;
+    const quint64 request = ++m_contextReportRequest;
+    emit contextReportChanged();
+    if (m_contextReportWatchdog)
+        m_contextReportWatchdog->start();
+    const QByteArray id = sessionId.toUtf8();
+    const CoreBridge::AimsApi api = m_bridge->api();
+    void *h = m_bridge->handle();
+    // The server tokenizes the next request; on a long chat / Roam peer that is
+    // seconds to minutes. The core RPC is synchronous, so it runs on the probe
+    // worker — not the UI thread, and not the core queue an open/chat switch
+    // waits behind (grouse#112).
+    runOnProbe([this, api, h, id, request] {
+        api.grouse_unstable_context_report(h, id.constData());
+        // The call returns on both success (the core already posted the report
+        // event) and failure (an older server answers method-not-found and the
+        // core is quiet by design). Post the matching completion so pending
+        // cannot outlive a request that produced no report; on success this
+        // runs AFTER the report handler and sees pending already cleared.
+        QMetaObject::invokeMethod(this, [this, request] {
+            if (!m_contextReportPending || m_contextReportRequest != request)
+                return;
+            m_contextReportPending = false;
+            if (m_contextReportWatchdog)
+                m_contextReportWatchdog->stop();
+            emit contextReportChanged();
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Manager::coreOnContextReport(const QString &sid, const QString &json)
@@ -2033,6 +2170,10 @@ void Manager::coreOnContextReport(const QString &sid, const QString &json)
                  root.value(QStringLiteral("autoCompactionPending")).toBool());
     m_contextReport = segments;
     m_contextReportTotal = total;
+    m_contextReportSession = sid;
+    m_contextReportPending = false;
+    if (m_contextReportWatchdog)
+        m_contextReportWatchdog->stop();
     emit contextReportChanged();
 }
 
@@ -2317,7 +2458,7 @@ void Manager::coreOnThreadReady(const QString &label, const QString &sessionId)
     if (!m_pendingIssuePrompt.isEmpty() && label.startsWith(QLatin1String("issue-"))) {
         const QString first = m_pendingIssuePrompt;
         m_pendingIssuePrompt.clear();
-        dispatchSend(first, {});
+        dispatchSend(first);
     }
 }
 

@@ -733,16 +733,26 @@ public:
     // limit, and whether the next turn compacts first.
     Q_PROPERTY(QVariantMap contextReportTotal READ contextReportTotal NOTIFY contextReportChanged)
     QVariantMap contextReportTotal() const { return m_contextReportTotal; }
+    /** A context report request is in flight (grouse#112): the server tokenizes
+     *  the next request, which can take seconds, so nothing waits on it. */
+    Q_PROPERTY(bool contextReportPending READ contextReportPending NOTIFY contextReportChanged)
+    bool contextReportPending() const { return m_contextReportPending; }
     Q_INVOKABLE void refreshActivity();
     /** The activity panel calls this when it shows/hides: while hidden the panel
      *  paints nothing, so the per-tool-item refreshes are skipped entirely; the
      *  next refreshActivity() (on show/expand, or the next lane change) still
      *  lands. */
     Q_INVOKABLE void setActivityVisible(bool visible);
-    // Ask for the donut's breakdown. The answer arrives on on_context_report; a server that
-    // lacks the method answers nothing at all (the call is quiet in the core by design), so
-    // the UI keeps whatever it already shows.
+    // Ask for the breakdown LAZILY: the answer arrives on on_context_report, and a
+    // server without the method simply never answers (quiet in the core by design).
+    // Panel opens/expands call this, so it is a no-op once this chat is already
+    // measured or a measurement is in flight (grouse#112 — the tokenizer call used
+    // to run on the UI thread and froze the window).
     Q_INVOKABLE void requestContextReport();
+    /** Measure again even when a report is cached (the refresh button). Runs on
+     *  the core worker; the UI returns immediately and `contextReportPending`
+     *  says the result is still coming. */
+    Q_INVOKABLE void refreshContextReport();
     /// Paint the cached board (the core's `my-day.json`), marked `cached`. Called
     /// on open before the refresh; a no-op on a core that has no such symbol.
     void paintCachedTasks();
@@ -1047,6 +1057,11 @@ private:
     /// thread (one seeded line, no turns) showed the near-full context of the long
     /// conversation just left. No donut is honest; the wrong donut is not.
     void resetContextUsage();
+    /// Clear the measured breakdown on a session switch (not on a refresh: the old
+    /// report stays visible while the new measurement runs).
+    void resetContextReport();
+    /// Kick off one non-blocking measurement for `sessionId` on the core worker.
+    void startContextReport(const QString &sessionId);
     QStringList m_configuredProviders;
     QVariantList m_providerInventory;                 // rows for the advisor pickers
     QHash<QString, QVariantList> m_peerProviders;     // label -> inventory rows
@@ -1116,8 +1131,7 @@ private:
     /// `sessionId` is the chat it was TYPED in — draining it into whatever chat happens
     /// to be on screen is how a reply once streamed into the wrong conversation.
     using PendingSend = ChatController::PendingSend;
-    void dispatchSend(const QString &text, const QVariantList &blocks,
-                      const QStringList &files = {});
+    void dispatchSend(const QString &text, const QStringList &files = {});
     void enqueue(const PendingSend &p);
     void flushQueue();
     /// Point the displayed-chat turn state at `sessionId` (busy + steer key).
@@ -1276,6 +1290,11 @@ private:
     QThreadPool *m_io = nullptr;
     /// Run `work` on the core worker (in click order — the pool is single-threaded).
     void runOnCore(std::function<void()> work);
+    /// A second single worker for long, order-independent probes (the context
+    /// report tokenizes the next request and can run for minutes): queued behind
+    /// an open on `m_io` it would stall every later chat switch (grouse#112).
+    QThreadPool *m_probes = nullptr;
+    void runOnProbe(std::function<void()> work);
     // --- paint batching -----------------------------------------------------
     /// A transcript paint is `Reset` + one `Upsert` per row + `Window`. Applying it
     /// row by row blanked the chat and then rebuilt it in front of the user, which is
@@ -1348,6 +1367,15 @@ private:
     bool m_activityVisible = true;
     QVariantList m_contextReport;
     QVariantMap m_contextReportTotal;
+    /// Session the cached report belongs to, and whether a request is in flight.
+    QString m_contextReportSession;
+    bool m_contextReportPending = false;
+    /// Bumped per measurement so a stale worker completion cannot clear a
+    /// newer request's pending flag (grouse#112).
+    quint64 m_contextReportRequest = 0;
+    /// A server older than the method never answers; release pending shortly
+    /// after the core's 120 s RPC timeout.
+    QTimer *m_contextReportWatchdog = nullptr;
     QVariantList m_myDayOpen;
     QVariantList m_myDayDone;
     QVariantList m_myDayHanded;

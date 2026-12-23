@@ -210,8 +210,15 @@ QList<QVariantMap> SessionListModel::computeRows() const
                                       {"count", sess.size()}, {"collapsed", collapsed}};
                 if (collapsed)
                     continue;
-                for (const auto &s : sess)
-                    rows << s.toMap();
+                for (const auto &s : sess) {
+                    // A session row keeps the group it is nested under: the
+                    // sidebar delegate derives its indent from `section`, and
+                    // only headers used to carry it — so project chats drew at
+                    // the outermost depth (grouse#115).
+                    QVariantMap row = s.toMap();
+                    row.insert(QStringLiteral("section"), key);
+                    rows << row;
+                }
             }
         }
     }
@@ -223,8 +230,11 @@ QList<QVariantMap> SessionListModel::computeRows() const
                               {"count", sessions.size()}, {"collapsed", collapsed}};
         if (collapsed)
             return;
-        for (const auto &s : sessions)
-            rows << s.toMap();
+        for (const auto &s : sessions) {
+            QVariantMap row = s.toMap();
+            row.insert(QStringLiteral("section"), key);
+            rows << row;
+        }
     };
 
     // Unfiled "Chats". Remote peers are deliberately absent (grouse#108).

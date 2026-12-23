@@ -187,6 +187,7 @@ Controls.Dialog {
 
         ListView {
             id: modelList
+            objectName: "modelList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 14
@@ -198,7 +199,10 @@ Controls.Dialog {
             // cheaper than a second filtered model: the search hides rows instead.
             delegate: Controls.ItemDelegate {
                 id: modelRow
-                width: ListView.view.width
+                // The vertical ScrollBar overlays the viewport: a row at full
+                // view width puts the trailing checkmark underneath the bar
+                // (grouse#116). Reserve the gutter, like the other lists.
+                width: ListView.view.width - Kirigami.Units.gridUnit * 1.5
                 readonly property string value: modelData.value
                 readonly property string label: modelData.name
                 readonly property bool current: value === dialog.currentModel
@@ -226,6 +230,15 @@ Controls.Dialog {
                     dialog.close();
                 }
             }
+        }
+
+        // Separate the effort control from the scrollable model list: without a
+        // boundary the row reads as more list content (grouse#117). Gone when the
+        // provider carries no thinking choices, so nothing extra appears then.
+        Kirigami.Separator {
+            objectName: "thinkingSeparator"
+            Layout.fillWidth: true
+            visible: dialog.effortChoices.length > 0
         }
 
         // Extended thinking sits with the model it applies to. A segmented row

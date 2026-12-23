@@ -134,6 +134,25 @@ TestCase {
         picker.close()
     }
 
+    function test_rowsReserveTheScrollbarAndThinkingHasADivider() {
+        const w = openWindow()
+        const picker = w.pickerRef
+        const list = findBy(picker.contentItem, (it) => it.objectName === "modelList")
+        verify(list !== null)
+        const row = modelRow(picker, "GLM 5.3")
+        verify(row !== null)
+        verify(row.width < list.width,
+               "a model row must leave room for the overlay scroll bar (grouse#116)")
+
+        const sep = findBy(picker.contentItem, (it) => it.objectName === "thinkingSeparator")
+        verify(sep !== null)
+        compare(sep.visible, false, "no divider when the provider has no thinking choices")
+        picker.effortChoices = [{ value: "low", name: "Low" }]
+        wait(50)
+        compare(sep.visible, true, "the effort row is separated from the model list (grouse#117)")
+        picker.close()
+    }
+
     function test_unlistedCurrentProviderStillShowsItsModels() {
         const w = openWindow()
         const picker = w.pickerRef

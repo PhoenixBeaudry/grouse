@@ -409,6 +409,11 @@ Controls.ApplicationWindow {
                                     // The top Projects band shows the New-project
                                     // button where its aggregate count used to be.
                                     visible: !del.isProjects
+                                    // The header band's edge sits closer than the
+                                    // row's own right margin, so without this the
+                                    // count hugs it (grouse#114). Leave the
+                                    // Projects row's New-project button untouched.
+                                    Layout.rightMargin: Kirigami.Units.smallSpacing * 2
                                 }
                                 Controls.ToolButton {
                                     visible: del.isProjects

@@ -6,6 +6,35 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — desktop Tools/context panel no longer freezes the UI (gh#112)
+
+- **Linux desktop:** opening the Tools panel or refreshing the context token count ran
+  synchronous core RPCs on the Qt main thread: three catalog/tool/extension-list calls
+  (`refreshToolGroups`) plus the server's context-report tokenizer call, which can take
+  seconds on a long chat or Roam peer. They now run off the main thread, the context
+  report runs on its own worker so a slow tokenizer pass cannot hold up chat switches,
+  and the report is requested lazily (only for a visible, expanded Context section and
+  only once per chat) with a pending state on the refresh control and in the breakdown.
+  The other catalog/config/export calls that block on synchronous RPCs moved to the core
+  worker in the same pass, and tool-group refreshes from a show/switch/expand burst are
+  coalesced into one pass.
+### Fixed — a sent prompt never stalls the UI on its image policy (gh#53)
+
+- **Core (both clients) + Linux desktop:** the outbound image rescale ran synchronously
+  in the caller's `send_prompt`/`send_prompt_with_files`, so a photo send could block the
+  caller's UI thread before the echoed row landed. The core now applies the image policy
+  on the runtime (after marking the session busy synchronously, so a double-tap parks the
+  second send behind the first turn) and only for prompts with images it would process;
+  the desktop now also reads/base64-encodes image files and serializes the Prompt JSON on
+  the core worker instead of the UI thread. Added a double-submit/ordering spine test.
+### Fixed — desktop polish (gh#113–#117)
+
+- **Linux desktop:** the queued/steered message card gets bottom breathing room above
+  the composer (gh#113); project headers give the `N chats` count more right margin
+  (gh#114); project chats are indented under their project header because session rows
+  now carry their section (gh#115); the model picker reserves the overlay scroll bar's
+  gutter so the check mark is never covered (gh#116) and separates the Thinking effort
+  row from the model list with a divider (gh#117).
 ### Fixed — a lost link resyncs an advisor review instead of dropping it
 
 - **Core (both clients):** a review whose `session/prompt` reply or truncate call failed

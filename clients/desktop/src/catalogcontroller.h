@@ -138,6 +138,10 @@ private:
     bool &m_compacting;
     QString &m_activeRunId;
 
+    /// True while a coalesced tool-groups refresh is waiting to run on the UI
+    /// thread; repeated show/switch/expand calls collapse into one worker pass.
+    bool m_toolGroupsRefreshQueued = false;
+    void refreshToolGroupsNow();
     // Thin forwards into Manager and the extracted settings store.
     void timingLog(const QString &line);
     void newChat();

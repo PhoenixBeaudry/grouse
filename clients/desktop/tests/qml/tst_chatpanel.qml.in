@@ -66,4 +66,24 @@ TestCase {
         compare(Mgr.panelSectionWeights().tools, 1.5)
         panel.destroy()
     }
+
+    function test_contextReportIsLazyWhenContextIsCollapsed() {
+        // grouse#112: opening the panel onto Tools with Context collapsed must
+        // not ask the server to tokenize the next request.
+        var comp = Qt.createComponent("@PANEL_UI_URL@/ChatSidePanel.qml")
+        compare(comp.status, Component.Ready)
+        var panel = comp.createObject(this, {"width": 360, "height": 720})
+        verify(panel !== null)
+        wait(50)
+        panel.contextExpanded = false
+        var before = Mgr.contextReportRequests
+        panel.refreshAll()
+        compare(Mgr.contextReportRequests, before,
+                "a collapsed Context section must not request a report")
+        panel.contextExpanded = true
+        panel.refreshAll()
+        compare(Mgr.contextReportRequests, before + 1,
+                "an expanded Context section requests the report once")
+        panel.destroy()
+    }
 }

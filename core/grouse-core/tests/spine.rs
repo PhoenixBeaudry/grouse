@@ -972,6 +972,74 @@ fn a_second_chat_prompts_while_the_first_turn_is_in_flight() {
     core.disconnect();
 }
 
+fn jpeg_b64(w: u32, h: u32) -> String {
+    use base64::Engine as _;
+    let img = image::RgbImage::from_fn(w, h, |_, _| image::Rgb([10, 20, 30]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut out)
+        .encode_image(&image::DynamicImage::ImageRgb8(img))
+        .unwrap();
+    base64::engine::general_purpose::STANDARD.encode(out)
+}
+
+/// grouse#53: sending twice in quick succession (a double tap on Send while
+/// the first send's image policy is still running) must start ONE turn. The
+/// rescale moved off the caller thread, so the session is marked busy before
+/// that work is queued — otherwise both sends would see an idle chat and start
+/// two turns. Also pins the ordering the move had to preserve: the wire payload
+/// and the echoed row carry the SAME rescaled bytes.
+#[test]
+fn a_double_submit_parks_the_second_prompt_behind_the_first() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server
+        .hold_prompts
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+
+    let photo = jpeg_b64(1700, 64);
+    let prompt = || Prompt {
+        blocks: vec![PromptBlock::Image {
+            mime_type: "image/jpeg".to_string(),
+            data: photo.clone(),
+        }],
+    };
+    for _ in 0..2 {
+        core.send_prompt(
+            prompt(),
+            Some(SendExpect { session_id: "sess-e2e".to_string() }),
+        );
+    }
+    let frames = wait_for_frames(&server, "session/prompt", 1, "the first prompt");
+    let sent = frames[0]
+        .pointer("/params/prompt/0/data")
+        .and_then(Value::as_str)
+        .expect("the prompt carries the image block");
+    assert_ne!(sent, photo, "the outbound image policy must have rescaled the photo");
+    let echoed = core
+        .rich_transcript()
+        .into_iter()
+        .find(|i| i.kind == grouse_core::ItemKind::User && !i.images.is_empty())
+        .expect("the local echo carries the image");
+    assert_eq!(
+        echoed.images[0],
+        format!("data:image/jpeg;base64,{sent}"),
+        "the echoed row and the wire payload must carry the same rescaled bytes"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        server.frames_for("session/prompt").len(),
+        1,
+        "the second send must be parked, not started as a second turn"
+    );
+    assert!(core.turn_in_flight("sess-e2e".to_string()));
+    core.disconnect();
+}
+
 #[test]
 fn spine_e2e_connect_prompt_stream() {
     let h = spine_harness();

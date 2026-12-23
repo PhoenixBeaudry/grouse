@@ -24,6 +24,7 @@ class FakeGoose : public QObject
     Q_PROPERTY(QVariantList providerInventory READ providerInventory NOTIFY providersChanged)
     Q_PROPERTY(QVariantList supportedModels READ supportedModels NOTIFY supportedModelsChanged)
     Q_PROPERTY(int refreshCount READ refreshCount NOTIFY refreshCountChanged)
+    Q_PROPERTY(int contextReportRequests READ contextReportRequests NOTIFY refreshCountChanged)
     Q_PROPERTY(QString lastCall READ lastCall NOTIFY lastCallChanged)
     // My Day (CONTRACT §3.6). The page groups and paints these; the real formatters
     // are C++ (src/myday.cpp) and pinned by tst_myday, so the stub here answers with
@@ -42,6 +43,7 @@ class FakeGoose : public QObject
     Q_PROPERTY(QVariantList activity READ activity CONSTANT)
     Q_PROPERTY(QVariantList contextReport READ contextReport CONSTANT)
     Q_PROPERTY(QVariantMap contextReportTotal READ contextReportTotal CONSTANT)
+    Q_PROPERTY(bool contextReportPending READ contextReportPending CONSTANT)
     Q_PROPERTY(int contextSize READ contextSize CONSTANT)
     Q_PROPERTY(int contextUsed READ contextUsed CONSTANT)
     Q_PROPERTY(bool compacting READ compacting CONSTANT)
@@ -202,6 +204,7 @@ public:
     QVariantList providerInventory() const { return m_providerInventory; }
     QVariantList supportedModels() const { return m_supportedModels; }
     int refreshCount() const { return m_refreshCount; }
+    int contextReportRequests() const { return m_contextReportRequests; }
     QString lastCall() const { return m_lastCall; }
 
     Q_INVOKABLE void refreshRecipes() { ++m_refreshCount; emit refreshCountChanged(); }
@@ -214,6 +217,7 @@ public:
     QVariantList activity() const { return m_activity; }
     QVariantList contextReport() const { return {}; }
     QVariantMap contextReportTotal() const { return {}; }
+    bool contextReportPending() const { return false; }
     int contextSize() const { return 1000; }
     int contextUsed() const { return 100; }
     bool compacting() const { return false; }
@@ -223,7 +227,16 @@ public:
     bool wireUpForCurrentChat() const { return true; }
     Q_INVOKABLE void refreshToolGroups() {}
     Q_INVOKABLE void refreshActivity() {}
-    Q_INVOKABLE void requestContextReport() {}
+    Q_INVOKABLE void requestContextReport()
+    {
+        ++m_contextReportRequests;
+        emit refreshCountChanged();
+    }
+    Q_INVOKABLE void refreshContextReport()
+    {
+        ++m_contextReportRequests;
+        emit refreshCountChanged();
+    }
     Q_INVOKABLE void setActivityVisible(bool) {}
     Q_INVOKABLE void setSessionExtensionEnabled(const QString &, bool) {}
     Q_INVOKABLE void setSessionToolEnabled(const QString &, const QString &, bool) {}
@@ -352,6 +365,7 @@ private:
     QVariantList m_myDayHanded;
     QString m_tasksError;
     int m_refreshCount = 0;
+    int m_contextReportRequests = 0;
     QString m_lastCall;
 };
 

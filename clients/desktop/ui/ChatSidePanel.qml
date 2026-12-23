@@ -118,7 +118,10 @@ Rectangle {
     function refreshAll() {
         Mgr.refreshToolGroups()
         Mgr.refreshActivity()
-        if (panel.hasContext)
+        // Lazy: only a VISIBLE, expanded Context section needs the server's
+        // tokenizer measurement. requestContextReport() is itself a no-op once
+        // this chat has a report (grouse#112).
+        if (panel.hasContext && panel.contextExpanded)
             Mgr.requestContextReport()
     }
 
@@ -364,9 +367,16 @@ Rectangle {
                     flat: true
                     display: Controls.AbstractButton.IconOnly
                     icon.name: "view-refresh"
-                    onClicked: Mgr.requestContextReport()
+                    // Measuring tokenizes the next request on the server, which
+                    // can take seconds on a long chat: the intent is queued on
+                    // the core worker and this control just shows it is pending
+                    // (grouse#112).
+                    enabled: !Mgr.contextReportPending
+                    onClicked: Mgr.refreshContextReport()
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Measure this chat again (the server tokenizes the next request)")
+                    ToolTip.text: Mgr.contextReportPending
+                                  ? qsTr("Measuring the next request…")
+                                  : qsTr("Measure this chat again (the server tokenizes the next request)")
                     Accessible.name: qsTr("Measure this chat again")
                 }
             }

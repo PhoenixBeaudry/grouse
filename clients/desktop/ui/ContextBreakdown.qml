@@ -85,7 +85,9 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         opacity: 0.7
         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 0.85
-        text: qsTr("Nothing measured yet — asking the server. (A server older than goose 1.58 cannot answer this.)")
+        text: Mgr.contextReportPending
+              ? qsTr("Measuring the next request…")
+              : qsTr("Nothing measured yet — asking the server. (A server older than goose 1.58 cannot answer this.)")
     }
 
     RowLayout {

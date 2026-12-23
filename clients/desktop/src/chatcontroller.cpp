@@ -845,25 +845,39 @@ void ChatController::beginChat()
     emit m_manager.landingChanged();
 }
 
-void ChatController::sendPrompt(const QString &text, const QVariantList &images)
+void ChatController::sendPrompt(const QString &text, const QVariantList &files)
 {
-    if (!m_bridge || !m_bridge->isAvailable() || (text.trimmed().isEmpty() && images.isEmpty()))
+    if (!m_bridge || !m_bridge->isAvailable() || (text.trimmed().isEmpty() && files.isEmpty()))
         return;
     m_landing = false;
     emit m_manager.landingChanged();
 
-    const QString expectJson = m_currentSessionId.isEmpty()
-        ? QString() : QStringLiteral("{\"session_id\":\"%1\"}").arg(m_currentSessionId);
-
+    // Split the paths into image files (encoded on the core worker) and files
+    // the core uploads. Only cheap stat/mime checks happen here — reading and
+    // base64-encoding photos is deferred to the worker, so the UI frame that
+    // paints the cleared composer and Stop button is never held up (grouse#53).
+    QStringList imagePaths;
+    QMimeDatabase mimeDb;
+    for (const auto &v : files) {
+        const QString path = v.toString();
+        if (path.isEmpty() || !QFileInfo::exists(path))
+            continue;
+        if (mimeDb.mimeTypeForFile(path).name().startsWith(QLatin1String("image/")))
+            imagePaths << path;
+    }
     // Images still ride inline (goose renders those); everything else is a
     // PATH the core uploads, because goose DROPS a `resource` block whose
     // contents are a base64 blob -- which is what an attached PDF used to be.
-    dispatchSend(text.trimmed(), buildAttachmentBlocks(images),
-                 attachmentPaths(images));
+    dispatchSendPrepared(text.trimmed(), imagePaths, attachmentPaths(files));
 }
 
-void ChatController::dispatchSend(const QString &text, const QVariantList &blocks,
-                           const QStringList &files)
+void ChatController::dispatchSend(const QString &text, const QStringList &files)
+{
+    dispatchSendPrepared(text, {}, files);
+}
+
+void ChatController::dispatchSendPrepared(const QString &text, const QStringList &images,
+                                          const QStringList &files)
 {
     const QString expectJson = m_currentSessionId.isEmpty()
         ? QString() : QStringLiteral("{\"session_id\":\"%1\"}").arg(m_currentSessionId);
@@ -877,73 +891,74 @@ void ChatController::dispatchSend(const QString &text, const QVariantList &block
         || (m_bridge && m_bridge->isAvailable() && m_bridge->api().grouse_ready
             && m_bridge->api().grouse_ready(m_bridge->handle()));
     const bool ready = wireUp && sessionBound;
-    // The core echoes a PURE-TEXT prompt into the transcript itself: the live wire
-    // carries NO user_message_chunk for our own send, so the core keeps its own copy
-    // (otherwise the question is never recorded, and a reopen that trusts the cache
-    // shows the replies with the questions missing — see grouse-core's
-    // `spawn_prompt`). Attachments are the exception: the item model has no image
-    // field, so the client keeps its own row for those — which is also what renders
-    // the thumbnails (a replayed session reconstructs text only).
-    QVariantList shown;
-    for (const auto &v : blocks) {
-        const QVariantMap b = v.toMap();
-        if (b.value("type").toString() == QLatin1String("image"))
-            shown << QVariantMap{{"image", true},
-                                 {"url", QStringLiteral("data:%1;base64,%2")
-                                            .arg(b.value("mimeType").toString(),
-                                                 b.value("data").toString())}};
-        else if (b.value("type").toString() == QLatin1String("resource"))
-            shown << QVariantMap{{"image", false},
-                                 {"url", b.value("resource").toMap().value("uri").toString()},
-                                 {"name", QFileInfo(b.value("resource").toMap()
-                                                    .value("uri").toString()).fileName()}};
-    }
-    // A file by PATH: this is only the fallback (an older core library that
-    // reports a count but no records) — the row's cards normally come from the
-    // core's own `files`, which is what a replayed transcript still has.
-    for (const QString &path : files) {
-        const QFileInfo info(path);
-        shown << QVariantMap{{"image", false},
-                             {"url", path},
-                             {"name", info.fileName()},
-                             {"mime", QMimeDatabase().mimeTypeForFile(path).name()},
-                             {"bytes", info.size()}};
-    }
     const bool sameChatBusy = m_prompting && m_promptingSessionId == m_currentSessionId;
     if (ready && !sameChatBusy) {
-        // Thumbnails are matched back onto the row the core echoes, so they are queued
-        // only at the moment the prompt actually goes out — queueing them earlier put a
-        // second copy in the map every time a parked send was drained. `files` counts
-        // too: a prompt with ONLY a non-image attachment produces no blocks, and the
-        // blocks-only guard is why an attached PDF showed up in the transcript as
-        // nothing at all on this client.
-        if ((!blocks.isEmpty() || !files.isEmpty()) && !shown.isEmpty())
-            m_pendingAttachments[scopedKey(m_currentSessionId, text)].append(shown);
         m_prompting = true;
         m_promptingSessionId = m_currentSessionId;
         if (!m_currentSessionId.isEmpty())
             m_inFlight.insert(m_currentSessionId);
         emit m_manager.promptingChanged();
+        const QString key = scopedKey(m_currentSessionId, text);
+        const bool hasAttachments = !images.isEmpty() || !files.isEmpty();
+        // Copy the ABI table and the handle first: the worker must not read m_bridge,
+        // which the UI thread owns (the same rule every other runOnCore caller follows).
+        const CoreBridge::AimsApi api = m_bridge->api();
+        void *h = m_bridge->handle();
         // The send is a BLOCKING core intent and belongs on the core worker, never the
         // UI thread: outbound images are rescaled inside the call, so a multi-photo
         // message used to freeze the window until it returned — which is exactly how
         // the second tap on Submit landed on the new Stop button (grouse#53). Prompt
         // state and the composer are already updated and repainted by the time this
-        // runs; the row itself is the core's echo.
-        const QByteArray prompt = promptJson(text, blocks).toUtf8();
-        const QByteArray expect = expectJson.toUtf8();
-        QByteArray paths;
-        if (!files.isEmpty()) {
-            QJsonArray arr;
-            for (const QString &path : files)
-                arr.append(path);
-            paths = QJsonDocument(arr).toJson(QJsonDocument::Compact);
-        }
-        // Copy the ABI table and the handle first: the worker must not read m_bridge,
-        // which the UI thread owns (the same rule every other runOnCore caller follows).
-        const CoreBridge::AimsApi api = m_bridge->api();
-        void *h = m_bridge->handle();
-        runOnCore([this, api, h, prompt, expect, paths] {
+        // runs; the row itself is the core's echo. Reading/encoding the images and
+        // serializing the Prompt JSON happen here too, for the same reason.
+        runOnCore([this, api, h, text, images, files, expectJson, hasAttachments, key] {
+            QVariantList pathList;
+            for (const QString &path : images)
+                pathList << path;
+            const QVariantList blocks = buildAttachmentBlocks(pathList);
+            // The core echoes a PURE-TEXT prompt into the transcript itself: the live
+            // wire carries NO user_message_chunk for our own send, so the core keeps
+            // its own copy (otherwise the question is never recorded, and a reopen that
+            // trusts the cache shows the replies with the questions missing — see
+            // grouse-core's `spawn_prompt`). Attachments are the exception: the item
+            // model has no image field, so the client keeps its own row for those —
+            // which is also what renders the thumbnails (a replayed session reconstructs
+            // text only). Built here for the legacy core fallback; posted onto the UI
+            // thread BEFORE the core call so it lands before the echo event.
+            QVariantList shown;
+            for (const auto &v : blocks) {
+                const QVariantMap b = v.toMap();
+                if (b.value("type").toString() == QLatin1String("image"))
+                    shown << QVariantMap{{"image", true},
+                                         {"url", QStringLiteral("data:%1;base64,%2")
+                                                    .arg(b.value("mimeType").toString(),
+                                                         b.value("data").toString())}};
+            }
+            // A file by PATH: fallback for an older core library that reports a count
+            // but no records — the row's cards normally come from the core's own
+            // `files`, which is what a replayed transcript still has.
+            for (const QString &path : files) {
+                const QFileInfo info(path);
+                shown << QVariantMap{{"image", false},
+                                     {"url", path},
+                                     {"name", info.fileName()},
+                                     {"mime", QMimeDatabase().mimeTypeForFile(path).name()},
+                                     {"bytes", info.size()}};
+            }
+            if (hasAttachments && !shown.isEmpty()) {
+                QMetaObject::invokeMethod(&m_manager, [this, key, shown] {
+                    m_pendingAttachments[key].append(shown);
+                }, Qt::QueuedConnection);
+            }
+            const QByteArray prompt = CoreApi::promptJson(text, blocks).toUtf8();
+            const QByteArray expect = expectJson.toUtf8();
+            QByteArray paths;
+            if (!files.isEmpty()) {
+                QJsonArray arr;
+                for (const QString &path : files)
+                    arr.append(path);
+                paths = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+            }
             char *err = nullptr;
             if (paths.isEmpty()) {
                 api.grouse_send_prompt(
@@ -981,7 +996,7 @@ void ChatController::dispatchSend(const QString &text, const QVariantList &block
         // to be the user's explicit choice — the Steer button on the queued card
         // (steerQueued) — and not a side effect of pressing send while a reply streams
         // (Android parity). flushQueue sends it when the turn ends.
-        enqueue({text, blocks, files, m_currentSessionId, 0});
+        enqueue({text, images, files, m_currentSessionId, 0});
         if (!ready && !secretKey().isEmpty())
             connectToServer();
     }
@@ -1188,7 +1203,7 @@ void ChatController::flushQueue()
         return;
     const PendingSend p = m_pendingQueue.takeAt(idx);
     emit m_manager.queuedChanged();
-    dispatchSend(p.text, p.images, p.files);
+    dispatchSendPrepared(p.text, p.images, p.files);
 }
 
 namespace {
