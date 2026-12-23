@@ -183,7 +183,8 @@ public:
     {
         return QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("mime"), mime}};
     }
-    Q_INVOKABLE QVariantList roamCardPins() const { return {}; }
+    Q_INVOKABLE QVariantList roamCardPins() const { return m_pins; }
+    void setPinnedCards(const QVariantList &rows) { m_pins = rows; }
     Q_INVOKABLE QVariantList clipboardAttachmentFiles() const { return {}; }
     Q_INVOKABLE QVariantList pickAttachmentFiles() const { return {}; }
     Q_INVOKABLE void allowImagesForModel(const QString &) {}
@@ -261,6 +262,7 @@ private:
     QHash<QString, QString> m_stamps;
     QStringList m_marks;
     QList<int> m_loadOlderCalls;
+    QVariantList m_pins;
 };
 
 namespace {
@@ -453,6 +455,7 @@ private slots:
     void contentAboveKeepsViewportSteady();
     void prependWhileAwayHoldsRow();
     void returningToChatRestoresAnchor();
+    void roamCardDialogScopesToEndpoint();
 };
 
 void TstChatPage::openAtEndAndFollowsGrowth()
@@ -744,3 +747,43 @@ void TstChatPage::returningToChatRestoresAnchor()
 
 QTEST_MAIN(TstChatPage)
 #include "tst_chatpage.moc"
+
+/*
+ * The Roam row's "Roam card…" entry opens the pin dialog scoped to THAT peer;
+ * the header's "Roam pins" button still opens the all-peers list. Clearing the
+ * filter must not leave the previous endpoint's row on screen.
+ */
+void TstChatPage::roamCardDialogScopesToEndpoint()
+{
+    ChatMgrStub stub;
+    stub.setPinnedCards({
+        QVariantMap{{QStringLiteral("peer"), QStringLiteral("Phaethon")},
+                    {QStringLiteral("fingerprint"), QStringLiteral("fp-phaethon")},
+                    {QStringLiteral("short"), QStringLiteral("fp-pha…")}},
+        QVariantMap{{QStringLiteral("peer"), QStringLiteral("Amphion")},
+                    {QStringLiteral("fingerprint"), QStringLiteral("fp-amphion")},
+                    {QStringLiteral("short"), QStringLiteral("fp-amph…")}},
+    });
+    QQuickView view;
+    QVERIFY(setupView(view, stub));
+    QObject *page = view.rootObject();
+    QObject *dialog = page->findChild<QObject *>(QStringLiteral("roamPinDialog"));
+    QVERIFY2(dialog, "the roam card pin dialog was not found");
+
+    auto shown = [&]() {
+        const QVariant v = page->property("shownRoamPinRows");
+        if (v.userType() == qMetaTypeId<QJSValue>())
+            return v.value<QJSValue>().toVariant().toList();
+        return v.toList();
+    };
+    QVERIFY(QMetaObject::invokeMethod(page, "openRoamPins",
+                                      Q_ARG(QVariant, QVariant(QStringLiteral("Phaethon")))));
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Roam card — Phaethon"));
+    QCOMPARE(shown().size(), 1);
+    QCOMPARE(shown().first().toMap().value(QStringLiteral("peer")).toString(),
+             QStringLiteral("Phaethon"));
+
+    QVERIFY(QMetaObject::invokeMethod(page, "openRoamPins", Q_ARG(QVariant, QVariant())));
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Pinned roam cards"));
+    QCOMPARE(shown().size(), 2);
+}

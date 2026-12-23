@@ -6,6 +6,12 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed — per-endpoint actions menu with roam card editing
+
+- **Linux desktop:** each Roam endpoint row now opens one actions menu (⋮) with
+  **Advisor model…**, **Roam card…** (that endpoint's pinned fingerprint and
+  clear-pin confirmation), and **Remove endpoint**, instead of separate gear and
+  trash buttons.
 ### Fixed — tok/s reflects generation speed, not the first-token wait
 
 - **Android and Linux desktop:** the per-message stats line divided output tokens

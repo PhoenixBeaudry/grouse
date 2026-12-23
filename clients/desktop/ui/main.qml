@@ -836,24 +836,43 @@ Controls.ApplicationWindow {
                                                 }
                                             }
                                         }
-                                        // This endpoint's OWN advisor model (grouse#49):
-                                        // the pin is server config, so it has to be edited
-                                        // on the box that will run the review.
+                                        // One menu for this endpoint's own settings: the advisor
+                                        // model lives on THAT box, the card pin is local, and
+                                        // removal is destructive — a menu keeps them off the row.
                                         Controls.ToolButton {
-                                            text: qsTr("Advisor model")
+                                            id: roamMoreButton
+                                            text: qsTr("Endpoint actions")
                                             display: Controls.AbstractButton.IconOnly
-                                            icon.name: "settings-configure"
-                                            onClicked: peerAdvisorDialog.openFor(label, connected)
+                                            icon.name: "overflow-menu"
                                             ToolTip.visible: hovered
-                                            ToolTip.text: qsTr("Advisor model for this endpoint")
-                                        }
-                                        Controls.ToolButton {
-                                            text: qsTr("Remove")
-                                            display: Controls.AbstractButton.IconOnly
-                                            icon.name: "edit-delete"
-                                            onClicked: Mgr.disconnectRoam(label)
-                                            ToolTip.visible: hovered
-                                            ToolTip.text: qsTr("Disconnect this peer")
+                                            ToolTip.text: qsTr("Endpoint actions")
+                                            onClicked: roamEndpointMenu.popup()
+                                            Controls.Menu {
+                                                // Comfortable outer margins: the stock popup padding sat the
+                                                // first and last items almost flush with the border.
+                                                leftPadding: Kirigami.Units.smallSpacing * 2
+                                                rightPadding: Kirigami.Units.smallSpacing * 2
+                                                topPadding: Kirigami.Units.smallSpacing
+                                                bottomPadding: Kirigami.Units.smallSpacing
+                                                id: roamEndpointMenu
+                                                y: roamMoreButton.height
+                                                Controls.MenuItem {
+                                                    text: qsTr("Advisor model…")
+                                                    icon.name: "settings-configure"
+                                                    onTriggered: peerAdvisorDialog.openFor(label, connected)
+                                                }
+                                                Controls.MenuItem {
+                                                    text: qsTr("Roam card…")
+                                                    icon.name: "network-workgroup"
+                                                    onTriggered: chatPage.openRoamPins(label)
+                                                }
+                                                Controls.MenuSeparator {}
+                                                Controls.MenuItem {
+                                                    text: qsTr("Remove endpoint")
+                                                    icon.name: "edit-delete"
+                                                    onTriggered: Mgr.disconnectRoam(label)
+                                                }
+                                            }
                                         }
                                     }
                                 }

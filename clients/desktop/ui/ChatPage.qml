@@ -16,6 +16,19 @@ Kirigami.Page {
     /// The core's dial-time card pins, refreshed when the manager dialog OPENS —
     /// never as a binding on an invokable (QML evaluates that once, at startup).
     property var roamPinRows: []
+    /// Empty = every peer (the header's Roam pins button); a label = that endpoint's
+    /// menu entry, so the dialog edits only its card pin.
+    property string roamPinPeer: ""
+    readonly property var shownRoamPinRows: {
+        const all = roamPinRows || []
+        if (roamPinPeer.length === 0)
+            return all
+        const out = []
+        for (let i = 0; i < all.length; i++)
+            if (all[i].peer === roamPinPeer)
+                out.push(all[i])
+        return out
+    }
 
     /// Clear is destructive, so its confirmation lives with the window's other dialogs;
     /// the panel asks here and main.qml answers.
@@ -44,7 +57,8 @@ Kirigami.Page {
     function refreshRoamPins() {
         roamPinRows = Mgr.roamCardPins()
     }
-    function openRoamPins() {
+    function openRoamPins(peer) {
+        roamPinPeer = peer || ""
         refreshRoamPins()
         roamPinDialog.open()
     }
@@ -3774,8 +3788,11 @@ onClicked: page.pickSlashCommand(modelData)
     // typed-label confirmation on the Clear button (no one-click re-enroll).
     Controls.Dialog {
         id: roamPinDialog
+        objectName: "roamPinDialog"
         parent: Overlay.overlay
-        title: qsTr("Pinned roam cards")
+        title: page.roamPinPeer.length > 0
+               ? qsTr("Roam card — %1").arg(page.roamPinPeer)
+               : qsTr("Pinned roam cards")
         modal: true
         closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
         width: Math.min(600, Math.max(320, page.width - 32))
@@ -3786,18 +3803,24 @@ onClicked: page.pickSlashCommand(modelData)
             id: pinsColumn
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
-                text: qsTr("Each peer's card is pinned on first dial and checked on every reconnect. Clearing a pin makes the NEXT dial enroll a new card — verify it out of band first.")
+                text: page.roamPinPeer.length > 0
+                      ? qsTr("The card fingerprint pinned for %1 is checked on every reconnect. Clearing it makes the NEXT dial enroll a new card — verify it out of band first.").arg(page.roamPinPeer)
+                      : qsTr("Each peer's card is pinned on first dial and checked on every reconnect. Clearing a pin makes the NEXT dial enroll a new card — verify it out of band first.")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
             Controls.Label {
-                visible: page.roamPinRows.length === 0
-                text: qsTr("No peers have been pinned yet.")
+                visible: page.shownRoamPinRows.length === 0
+                text: page.roamPinPeer.length > 0
+                      ? qsTr("No card pin is stored for %1 yet — the next successful dial will pin it.").arg(page.roamPinPeer)
+                      : qsTr("No peers have been pinned yet.")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
             Repeater {
-                model: page.roamPinRows
+                model: page.shownRoamPinRows
                 delegate: Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: rowLayout.implicitHeight + 2 * Kirigami.Units.smallSpacing
