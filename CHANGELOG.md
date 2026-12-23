@@ -6,6 +6,17 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — a lost link resyncs an advisor review instead of dropping it
+
+- **Core (both clients):** a review whose `session/prompt` reply or truncate call failed
+  because the Roam/main wire dropped (e.g. the phone slept during the review) used to be
+  discarded silently — `advisor …: prompt=… truncate=… — cooling off` — so notes were never
+  shown even though the hidden session on the server held the finished reply. The core now
+  keeps the hidden session's wire id and, when the endpoint is Ready again, exports the
+  hidden session (`_goose/unstable/session/export`), reads the last assistant text,
+  truncates it and delivers the notes if the chat's epoch still matches. If the reply text
+  already streamed in full before the failure, it is delivered immediately instead of being
+  dropped.
 ### Fixed — a changed advisor model reaches the next review
 
 - **Core (both clients):** the advisor (and label) model pin was only applied when a hidden

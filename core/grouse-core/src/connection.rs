@@ -210,6 +210,8 @@ impl Core {
                 self.refresh_stamp(&key, false);
             }
             self.flush_pending();
+            // A review whose reply was stranded by the dead wire can be resynced now.
+            self.retry_pending_advisor_reviews();
         }
         self.inner.listener.on_status(status);
     }

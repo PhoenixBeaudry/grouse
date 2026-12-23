@@ -1227,6 +1227,23 @@ struct CoreState {
     /// wire id, so a human send can CANCEL it rather than let it finish a review nobody will read
     /// (the same reason the follow-up turn itself is cancelled).
     advisor_review: HashMap<String, (Arc<dyn crate::session::ChatEndpoint>, String)>,
+    /// Reviews whose prompt response was lost with the wire while the hidden session's reply
+    /// may already be stored on the server. Resynced by export when the endpoint is Ready
+    /// again (see `Core::recover_advisor_review`), so a link that drops mid-review loses
+    /// nothing instead of leaving the advisor silent.
+    advisor_pending: HashMap<String, PendingAdvisorReview>,
+}
+
+/// A review that finished (or may finish) on the server while the client lost the
+/// wire before consuming its reply.
+#[derive(Clone)]
+pub(crate) struct PendingAdvisorReview {
+    /// Wire id of the hidden review session on the endpoint that holds the reply.
+    pub wire: String,
+    /// The chat's human-send epoch when the reviewed turn sealed.
+    pub epoch: u64,
+    /// Export attempts so far (the model may still be running when the link returns).
+    pub attempts: u8,
 }
 
 /// What a review is given about the turn it is reviewing, captured the moment the turn sealed.
@@ -2190,15 +2207,21 @@ impl Core {
     /// The epoch is bumped for the one case none of those cover — a review that
     /// has not reached its model call yet.
     fn supersede_advisor(&self, key: &str) {
-        let (held, review, follow_up) = {
+        let (held, review, follow_up, pending) = {
             let mut state = self.inner.state.lock();
             *state.advisor_epoch.entry(key.to_string()).or_insert(0) += 1;
             (
                 state.advisor_notes.remove(key).map_or(0, |notes| notes.len()),
                 state.advisor_review.remove(key),
                 state.advisor_followup.contains(key) && state.in_flight.contains(key),
+                state.advisor_pending.remove(key).is_some(),
             )
         };
+        if pending {
+            self.note(format!(
+                "advisor {key}: superseded by the reader — dropped the pending resync"
+            ));
+        }
         if let Some((owner, wire)) = review {
             let _ = owner.notify("session/cancel", json!({ "sessionId": wire }));
         }
@@ -5468,6 +5491,7 @@ impl crate::session::DispatchHost for Core {
     }
     fn endpoint_ready(&self, _label: Option<&str>) {
         self.flush_pending();
+        self.retry_pending_advisor_reviews();
     }
     fn cache_session(&self, key: &str) {
         self.save_cache_for(key);

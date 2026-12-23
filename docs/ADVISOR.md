@@ -33,6 +33,13 @@ A second opinion on the turn that just ended, in a **dev** chat (`grouse.mode=de
 - **Notes are filtered before they are shown.** `advisor::notes` keeps the bullets, drops
   acknowledgements (`lgtm`, `no issues found`), repeats and anything past the sixth, and falls
   back to a prose answer rather than discarding a review that ignored the format.
+- **A review that loses its wire is resynced post-fact, not thrown away.** If the prompt
+  response or the truncate fails while the reply is already stored on the hidden session
+  (phone asleep, Roam link dropped mid-review), the core keeps that session's wire id; when
+  the endpoint is Ready again it exports the hidden session (`_goose/unstable/session/export`),
+  takes the last assistant text, truncates it back to empty, and delivers the notes through
+  the same path — as long as the chat's human-send epoch still matches. If the reply already
+  streamed in full before the failure, it is used directly.
 - **Model is per SERVER**, not per client: `GROUSE_ADVISOR_PROVIDER` / `GROUSE_ADVISOR_MODEL`
   are read from the chat's own goose (`_goose/unstable/config/read`) and pinned on the hidden
   session (`provider` then `model`). Unset, the review runs on the server's default.

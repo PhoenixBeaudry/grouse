@@ -30,6 +30,40 @@ fn pin_label(pin: Option<&(Option<String>, Option<String>)>) -> String {
     }
 }
 
+/// How many times a stranded review is re-exported (every 3 s) before giving up.
+const ADVISOR_RESYNC_MAX_ATTEMPTS: u8 = 40;
+const ADVISOR_RESYNC_DELAY_SECS: u64 = 3;
+
+/// Pull the review's answer out of `_goose/unstable/session/export`'s reply. The
+/// export is the full goose `Session` as JSON; `conversation` is the message array,
+/// and the answer is the last assistant message carrying text (earlier assistant
+/// messages are thinking / tool-call steps). `None` means the server has no final
+/// reply yet (still running, or cancelled with nothing written).
+fn advisor_reply_from_export(reply: &Value) -> Option<String> {
+    let data = reply.get("data")?.as_str()?;
+    let session: Value = serde_json::from_str(data).ok()?;
+    let messages = session.get("conversation")?.as_array()?;
+    for msg in messages.iter().rev() {
+        if msg.get("role").and_then(Value::as_str) != Some("assistant") {
+            continue;
+        }
+        let mut text = String::new();
+        if let Some(blocks) = msg.get("content").and_then(Value::as_array) {
+            for block in blocks {
+                if block.get("type").and_then(Value::as_str) == Some("text") {
+                    if let Some(t) = block.get("text").and_then(Value::as_str) {
+                        text.push_str(t);
+                    }
+                }
+            }
+        }
+        if !text.trim().is_empty() {
+            return Some(text);
+        }
+    }
+    None
+}
+
 impl Core {
     // -- My Day plumbing (`tasks.rs` holds the pure half) --------------------
 
@@ -620,23 +654,52 @@ rules, cwd={cwd}",
             state.advisor_review.remove(&key);
             if sent_err.is_some() || truncated_err.is_some() {
                 state.summarizer_sessions.remove(&slot);
+                state.summarizer_pins.remove(&slot);
                 state.summarizer_replies.remove(&hidden);
             }
         }
-        if sent_err.is_some() || truncated_err.is_some() {
-            self.note(format!(
-                "advisor {key}: prompt={sent_err:?} truncate={truncated_err:?} — cooling off"
-            ));
-            self.hidden_failed(&purpose);
-            return;
-        }
         let raw = text.trim().to_string();
+        if sent_err.is_some() || truncated_err.is_some() {
+            if raw.is_empty() {
+                // The reply may already be stored on the hidden session even though the
+                // client lost the wire before reading it (phone asleep, Roam blip). Keep
+                // the hidden session's id and fetch the reply when the endpoint is ready
+                // again, instead of throwing the review away.
+                self.inner.state.lock().advisor_pending.insert(
+                    key.clone(),
+                    PendingAdvisorReview {
+                        wire: wire.clone(),
+                        epoch,
+                        attempts: 0,
+                    },
+                );
+                self.note(format!(
+                    "advisor {key}: prompt={sent_err:?} truncate={truncated_err:?} — reply not \
+                     received; will resync the hidden session when the link is back"
+                ));
+                self.hidden_failed(&purpose);
+                return;
+            }
+            // The reply text already streamed in full before the failure: the review is
+            // good even though the response or the truncate did not make it back. Use it.
+            self.note(format!(
+                "advisor {key}: prompt={sent_err:?} truncate={truncated_err:?} — using the \
+                 streamed reply"
+            ));
+        }
+        self.deliver_advisor_reply(&key, &raw, epoch);
+    }
+
+    /// Turn a review's raw reply into notes (or silence), emit them and queue the
+    /// follow-up. Shared by the normal path and the post-fact resync below.
+    pub(crate) fn deliver_advisor_reply(&self, key: &str, raw: &str, epoch: u64) {
+        let raw = raw.trim().to_string();
         // The reader has moved on: a prompt sent since this turn sealed makes
         // these notes advice about a conversation that no longer exists. In one
         // measured dev chat every follow-up (84 of 84) landed as a second user
         // message immediately before the reader's own, and the agent spent the
         // turn telling them so. Drop it here, before it becomes a row.
-        if !self.advisor_epoch_current(&key, epoch) {
+        if !self.advisor_epoch_current(key, epoch) {
             self.note(format!(
                 "advisor {key}: superseded by a newer turn — dropped {} note(s)",
                 crate::advisor::notes(&raw).len()
@@ -679,17 +742,155 @@ rules, cwd={cwd}",
         // tool call — that is what "inline" means, and it is the same signal every client
         // already renders.
         for note in &wire {
-            self.store_for(&key).push_advisor_note(&note.severity, &note.text);
+            self.store_for(key).push_advisor_note(&note.severity, &note.text);
         }
         // …and into the cache, or the next repaint from cache is the last time the
         // reader sees them: a note is not in the server's transcript and the turn-end
         // save ran before this review. Freshness is left exactly as the turn decided.
-        self.save_cache_keeping_stamp(&key);
+        self.save_cache_keeping_stamp(key);
         // The listener event stays for clients that want the batch (and for the log); the notes
         // are also what the agent answers, in one follow-up turn of its own.
-        self.inner.listener.on_advisor_report(key.clone(), wire.clone());
-        self.queue_advisor_notes(&key, &wire);
-        self.maybe_follow_up(&key);
+        self.inner.listener.on_advisor_report(key.to_string(), wire.clone());
+        self.queue_advisor_notes(key, &wire);
+        self.maybe_follow_up(key);
+    }
+
+    /// Retry every review whose reply was stranded on the server by a dropped wire.
+    /// Called when an endpoint turns Ready and on a short timer while the server may
+    /// still be finishing the review.
+    pub(crate) fn retry_pending_advisor_reviews(&self) {
+        let keys: Vec<String> = {
+            let state = self.inner.state.lock();
+            if state.advisor_pending.is_empty() {
+                return;
+            }
+            state.advisor_pending.keys().cloned().collect()
+        };
+        for key in keys {
+            let Some(owner) = self.owner_for(&key) else {
+                continue;
+            };
+            if !owner.accepts_prompt() {
+                continue;
+            }
+            let pending = self.inner.state.lock().advisor_pending.remove(&key);
+            let Some(pending) = pending else {
+                continue;
+            };
+            let core = self.clone();
+            crate::roam::runtime().spawn(async move {
+                core.recover_advisor_review(owner, key, pending).await;
+            });
+        }
+    }
+
+    /// Fetch a stranded review's stored reply from the endpoint's hidden session and
+    /// deliver it as if it had arrived live. The hidden session is still empty-prone:
+    /// it is truncated after the export so its context cannot grow.
+    pub(crate) async fn recover_advisor_review(
+        &self,
+        owner: Arc<dyn crate::session::ChatEndpoint>,
+        key: String,
+        pending: PendingAdvisorReview,
+    ) {
+        if !self.advisor_epoch_current(&key, pending.epoch) {
+            self.note(format!(
+                "advisor {key}: superseded while offline — dropped the pending review"
+            ));
+            let _ = crate::session::request(
+                owner.as_ref(),
+                "_goose/unstable/session/conversation/truncate",
+                json!({ "sessionId": &pending.wire, "truncateFrom": 0 }),
+            )
+            .await;
+            return;
+        }
+        let exported = crate::session::request(
+            owner.as_ref(),
+            "_goose/unstable/session/export",
+            json!({ "sessionId": &pending.wire, "format": "json" }),
+        )
+        .await;
+        match exported {
+            Ok(reply) => {
+                if let Some(raw) = advisor_reply_from_export(&reply) {
+                    let truncated_err = crate::session::request(
+                        owner.as_ref(),
+                        "_goose/unstable/session/conversation/truncate",
+                        json!({ "sessionId": &pending.wire, "truncateFrom": 0 }),
+                    )
+                    .await
+                    .err()
+                    .map(|error| error.to_string());
+                    if let Some(error) = truncated_err {
+                        self.note(format!(
+                            "advisor {key}: resync truncate failed ({error}) — notes kept anyway"
+                        ));
+                    }
+                    self.note(format!(
+                        "advisor {key}: resynced the review reply from the hidden session"
+                    ));
+                    self.deliver_advisor_reply(&key, &raw, pending.epoch);
+                    return;
+                }
+                // The server may still be running the review. Try again shortly,
+                // bounded so a cancelled run with no reply cannot loop forever.
+                if pending.attempts < ADVISOR_RESYNC_MAX_ATTEMPTS {
+                    let next = PendingAdvisorReview {
+                        attempts: pending.attempts + 1,
+                        ..pending
+                    };
+                    self.inner
+                        .state
+                        .lock()
+                        .advisor_pending
+                        .entry(key.clone())
+                        .or_insert(next);
+                    self.schedule_advisor_resync();
+                } else {
+                    self.note(format!(
+                        "advisor {key}: resync saw no final reply after {} tries — giving up",
+                        ADVISOR_RESYNC_MAX_ATTEMPTS
+                    ));
+                    let _ = crate::session::request(
+                        owner.as_ref(),
+                        "_goose/unstable/session/conversation/truncate",
+                        json!({ "sessionId": &pending.wire, "truncateFrom": 0 }),
+                    )
+                    .await;
+                }
+            }
+            Err(error) => {
+                self.note(format!(
+                    "advisor {key}: resync export failed ({error}) — retrying"
+                ));
+                let next = PendingAdvisorReview {
+                    attempts: pending.attempts + 1,
+                    ..pending
+                };
+                if pending.attempts < ADVISOR_RESYNC_MAX_ATTEMPTS {
+                    self.inner
+                        .state
+                        .lock()
+                        .advisor_pending
+                        .entry(key.clone())
+                        .or_insert(next);
+                    self.schedule_advisor_resync();
+                } else {
+                    self.note(format!(
+                        "advisor {key}: resync export kept failing — giving up"
+                    ));
+                }
+            }
+        }
+    }
+
+    fn schedule_advisor_resync(&self) {
+        let core = self.clone();
+        crate::roam::runtime().spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(ADVISOR_RESYNC_DELAY_SECS)).await;
+            core.retry_pending_advisor_reviews();
+        });
     }
 
     /// Is `epoch` still the chat's human-send epoch? False means the reader sent a
@@ -1529,6 +1730,51 @@ mod tests {
         );
         assert_eq!(hidden_pin_keys("file:Phaethon"), None);
         assert_eq!(hidden_pin_keys("tasks"), None);
+    }
+
+    #[test]
+    fn the_stored_review_reply_is_read_back_from_an_export() {
+        let session = json!({
+            "id": "hidden-1",
+            "conversation": [
+                {"role": "user", "content": [{"type": "text", "text": "You are the ADVISOR..."}]},
+                {"role": "assistant", "content": [
+                    {"type": "thinking", "thinking": "check"},
+                    {"type": "toolRequest", "id": "t1", "toolCall": {
+                        "status": "success", "value": {"name": "shell", "arguments": {}}
+                    }}
+                ]},
+                {"role": "user", "content": [{"type": "text", "text": "tool result"}]},
+                {"role": "assistant", "content": [
+                    {"type": "thinking", "thinking": "done"},
+                    {"type": "text", "text": "- [concern] first\n- [nit] second"}
+                ]}
+            ]
+        });
+        let reply = json!({ "data": serde_json::to_string_pretty(&session).unwrap() });
+        assert_eq!(
+            advisor_reply_from_export(&reply).as_deref(),
+            Some("- [concern] first\n- [nit] second")
+        );
+    }
+
+    #[test]
+    fn an_export_without_a_final_reply_has_nothing_to_deliver() {
+        let session = json!({
+            "id": "hidden-1",
+            "conversation": [
+                {"role": "user", "content": [{"type": "text", "text": "You are the ADVISOR..."}]},
+                {"role": "assistant", "content": [
+                    {"type": "thinking", "thinking": "still working"},
+                    {"type": "toolRequest", "id": "t1", "toolCall": {
+                        "status": "success", "value": {"name": "shell", "arguments": {}}
+                    }}
+                ]}
+            ]
+        });
+        let reply = json!({ "data": session.to_string() });
+        assert_eq!(advisor_reply_from_export(&reply), None);
+        assert_eq!(advisor_reply_from_export(&json!({})), None);
     }
 
     #[test]
