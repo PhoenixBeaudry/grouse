@@ -486,6 +486,13 @@ pub(crate) struct FakeServer {
     /// Add a session whose listed message time matches a cached stamp — the
     /// fresh-cache baseline a verification probe must be able to refute.
     pub(crate) fresh_session_row: Arc<std::sync::atomic::AtomicBool>,
+    /// `_goose/unstable/config/read` keys that are UNSET on this server: the
+    /// reply is `{"value": null}` instead of the default `value-<key>` echo.
+    /// Tests that want the "no operator pin" path mark the GROUSE_LABEL_* keys.
+    pub(crate) config_absent: Arc<Mutex<Vec<String>>>,
+    /// A per-turn counter so the scripted tool call gets a fresh id each turn
+    /// (`tc-1`, `tc-2`, …) — a second turn must not collide with the first.
+    pub(crate) tool_call_seq: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl FakeServer {
@@ -519,6 +526,8 @@ impl FakeServer {
             hold_first_initialize: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             release_initialize: Arc::new(tokio::sync::Notify::new()),
             fresh_session_row: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            config_absent: Arc::new(Mutex::new(Vec::new())),
+            tool_call_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         });
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -543,6 +552,12 @@ impl FakeServer {
             });
         });
         server
+    }
+
+    /// Make `_goose/unstable/config/read` report these keys as unset.
+    pub(crate) fn config_absent(&self, keys: &[&str]) {
+        let mut absent = self.config_absent.lock();
+        absent.extend(keys.iter().map(|key| key.to_string()));
     }
 
     pub(crate) fn frames_for(&self, method: &str) -> Vec<Value> {
@@ -955,6 +970,10 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
                 // A turn with a tool run: the thinking that precedes it becomes
                 // the run's framing, which the summarizer then rewrites (#13).
                 if server.tool_turn.load(std::sync::atomic::Ordering::SeqCst) {
+                    let tool_call = server
+                        .tool_call_seq
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                        + 1;
                     let thought = json!({
                         "jsonrpc": "2.0",
                         "method": "session/update",
@@ -974,7 +993,7 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
                             "sessionId": session,
                             "update": {
                                 "sessionUpdate": "tool_call",
-                                "toolCallId": "tc-1",
+                                "toolCallId": format!("tc-{tool_call}"),
                                 "title": "kagi_search_fetch",
                                 "rawInput": { "query": "fairphone charging" }
                             }
@@ -1047,7 +1066,11 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
             "_goose/unstable/config/read" => {
                 let key = params.get("key").and_then(Value::as_str).unwrap_or("");
                 let secret = params.get("isSecret").and_then(Value::as_bool).unwrap_or(false);
-                json!({"value": if secret { format!("secret-{key}") } else { format!("value-{key}") }})
+                if server.config_absent.lock().iter().any(|absent| absent == key) {
+                    json!({ "value": null })
+                } else {
+                    json!({"value": if secret { format!("secret-{key}") } else { format!("value-{key}") }})
+                }
             }
             "_goose/unstable/config/upsert" | "_goose/unstable/config/remove" => json!({}),
             // The oracle above already rejected this; keep the arm explicit so

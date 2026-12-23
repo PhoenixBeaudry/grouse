@@ -1971,6 +1971,140 @@ fn a_tool_run_gets_a_model_written_label() {
     core.disconnect();
 }
 
+/// Wait (polling the transcript) until the tool run's label becomes the
+/// summarizer's rewrite — the same signal `a_tool_run_gets_a_model_written_label`
+/// waits on, factored for the labeler-model cases below.
+fn wait_for_label(core: &grouse_core::Core, want: &str) {
+    let mut label = String::new();
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(run) = core.rich_transcript().into_iter().find(|i| {
+            matches!(i.kind, grouse_core::ItemKind::Tool | grouse_core::ItemKind::ToolGroup)
+        }) {
+            label = run.summary.clone();
+        }
+        if label == want {
+            return;
+        }
+    }
+    panic!("label never became {want:?}: {label:?}");
+}
+
+/// The label summarizer runs on the CHAT's own model when no operator pin is
+/// configured. A hidden session minted with bare `session/new` gets the server
+/// default provider/model, which is NOT the chat's picker whenever the user
+/// chose another model — the labeler used to ignore the chat's model entirely.
+#[test]
+fn the_label_summarizer_follows_the_chats_model_when_unpinned() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server.tool_turn.store(true, std::sync::atomic::Ordering::SeqCst);
+    // No GROUSE_LABEL_* on this server: the chat's model is what labels use.
+    server.config_absent(&["GROUSE_LABEL_PROVIDER", "GROUSE_LABEL_MODEL"]);
+
+    let (ev_tx, _ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "hi".to_string() }] },
+        None,
+    );
+
+    wait_for_label(&core, "Checking the charging issue");
+
+    // The chat's config options (session/new reply) say provider `openai` /
+    // model `m-a`; the hidden summarizer session must be pinned to both.
+    let pins: Vec<_> = server
+        .frames_for("session/set_config_option")
+        .into_iter()
+        .filter(|frame| {
+            frame.pointer("/params/sessionId").and_then(Value::as_str) == Some("sess-sum")
+        })
+        .collect();
+    let picked = |id: &str| -> Option<String> {
+        pins.iter()
+            .find(|frame| frame.pointer("/params/configId").and_then(Value::as_str) == Some(id))
+            .and_then(|frame| frame.pointer("/params/value").and_then(Value::as_str))
+            .map(str::to_string)
+    };
+    assert_eq!(picked("provider").as_deref(), Some("openai"), "chat provider: {pins:?}");
+    assert_eq!(picked("model").as_deref(), Some("m-a"), "chat model: {pins:?}");
+    assert!(
+        !pins.iter().any(|frame| {
+            frame
+                .pointer("/params/value")
+                .and_then(Value::as_str)
+                .is_some_and(|value| value.contains("GROUSE_LABEL"))
+        }),
+        "the config/read echo must not leak into the model pin: {pins:?}"
+    );
+
+    core.disconnect();
+}
+
+/// A chat model pick reaches the cached label session IN PLACE: the hidden
+/// session is one goose agent per endpoint, so switching the chat's model must
+/// re-apply the pin, not remint the hidden session.
+#[test]
+fn a_chat_model_pick_is_reapplied_to_the_cached_label_session() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server.tool_turn.store(true, std::sync::atomic::Ordering::SeqCst);
+    server.config_absent(&["GROUSE_LABEL_PROVIDER", "GROUSE_LABEL_MODEL"]);
+
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "first".to_string() }] },
+        None,
+    );
+    wait_for_label(&core, "Checking the charging issue");
+
+    core.set_config_option("model".to_string(), "m-b".to_string());
+    wait_for(
+        &ev_rx,
+        |ev| {
+            matches!(ev, Ev::Config(options)
+                if options.iter().any(|o| o.id == "model" && o.value == "m-b"))
+        },
+        "the model pick",
+    );
+
+    // The next turn's label pass must re-pin the cached hidden session to m-b.
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "second".to_string() }] },
+        None,
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut repinned = false;
+    while Instant::now() < deadline {
+        repinned = server.frames_for("session/set_config_option").iter().any(|frame| {
+            frame.pointer("/params/sessionId").and_then(Value::as_str) == Some("sess-sum")
+                && frame.pointer("/params/configId").and_then(Value::as_str) == Some("model")
+                && frame.pointer("/params/value").and_then(Value::as_str) == Some("m-b")
+        });
+        if repinned {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(repinned, "the cached label session must take the chat's new model");
+
+    let hidden_mints = server
+        .frames_for("session/new")
+        .into_iter()
+        .filter(|frame| {
+            frame.pointer("/params/_meta/hidden").and_then(Value::as_bool) == Some(true)
+        })
+        .count();
+    assert_eq!(hidden_mints, 1, "the hidden label session must be reused, not reminted");
+
+    core.disconnect();
+}
+
 // ---------------------------------------------------------------------------
 // A prompt is NOT echoed on the wire (goose sends no `user_message_chunk` for a
 // prompt we sent — it next crosses the wire in a `session/load` replay). So the

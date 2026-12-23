@@ -30,6 +30,22 @@ fn pin_label(pin: Option<&(Option<String>, Option<String>)>) -> String {
     }
 }
 
+/// The model a label pass should use: the operator's `GROUSE_LABEL_PROVIDER` /
+/// `GROUSE_LABEL_MODEL` override when either is set, else the chat's own
+/// `(provider, model)`. Unset with no chat model known stays `(None, None)` —
+/// the server default, which is what an unpinned hidden session gets anyway.
+fn label_model_pin(
+    pin_provider: Option<String>,
+    pin_model: Option<String>,
+    chat: Option<(Option<String>, Option<String>)>,
+) -> (Option<String>, Option<String>) {
+    if pin_provider.is_some() || pin_model.is_some() {
+        (pin_provider, pin_model)
+    } else {
+        chat.unwrap_or((None, None))
+    }
+}
+
 /// How many times a stranded review is re-exported (every 3 s) before giving up.
 const ADVISOR_RESYNC_MAX_ATTEMPTS: u8 = 40;
 const ADVISOR_RESYNC_DELAY_SECS: u64 = 3;
@@ -1163,16 +1179,43 @@ rules, cwd={cwd}",
             .await
     }
 
-    /// Pin the operator's label model on the summarizer's hidden session, if one
-    /// is configured (see [`LABEL_MODEL_KEY`]). Unset is the normal case and
-    /// means "whatever model the chat uses".
+    /// Pin the label summarizer's model on its hidden session: the operator's
+    /// `GROUSE_LABEL_PROVIDER` / `GROUSE_LABEL_MODEL` override when either is
+    /// set, else the CHAT's own provider/model.
+    ///
+    /// Following the chat is the default on purpose: a hidden session minted
+    /// with bare `session/new` gets the server default provider/model, which is
+    /// not the chat's picker whenever the user chose another model. The operator
+    /// keys stay as an override for something cheaper/faster than the chat.
     pub(crate) async fn pin_label_model(
         &self,
         owner: &Arc<dyn crate::session::ChatEndpoint>,
+        key: &str,
         wire: &str,
+        mint_reply: &Value,
     ) -> (Option<String>, Option<String>) {
-        self.pin_model(owner, wire, LABEL_PROVIDER_KEY, LABEL_MODEL_KEY, "labels")
-            .await
+        let provider = self.read_config(owner, LABEL_PROVIDER_KEY).await;
+        let model = self.read_config(owner, LABEL_MODEL_KEY).await;
+        let (provider, model) = self.desired_pin("labels", key, provider, model);
+        self.note(format!(
+            "labels model pin: provider={} model={}",
+            provider.as_deref().unwrap_or("(server default)"),
+            model.as_deref().unwrap_or("(server default)"),
+        ));
+        let pin_reply =
+            self.apply_model_pin(owner, wire, provider.as_deref(), model.as_deref(), "labels")
+                .await;
+        // A label is a few words: a reasoning model that spends its budget
+        // thinking answers with an empty string (measured on Qwen4-35B-A3B:
+        // thinking on + a small cap -> ""), and even when it does answer the
+        // thinking is pure latency. Turn effort off when the session offers
+        // it; a model that does not is simply left alone.
+        let mut replies = vec![mint_reply];
+        if let Some(reply) = pin_reply.as_ref() {
+            replies.push(reply);
+        }
+        let _ = self.apply_label_thinking_off(owner, wire, &replies).await;
+        (provider, model)
     }
 
     async fn pin_model(
@@ -1190,20 +1233,105 @@ rules, cwd={cwd}",
             provider.as_deref().unwrap_or("(server default)"),
             model.as_deref().unwrap_or("(server default)"),
         ));
-        for params in crate::advisor::model_pin_params(wire, provider.as_deref(), model.as_deref())
-        {
-            if let Err(error) =
-                crate::session::request(owner.as_ref(), "session/set_config_option", params.clone())
-                    .await
+        let _ = self
+            .apply_model_pin(owner, wire, provider.as_deref(), model.as_deref(), what)
+            .await;
+        (provider, model)
+    }
+
+    /// The model pin a hidden purpose should carry for `key`: the advisor only
+    /// takes the operator's server-config keys (unset = server default), while
+    /// the label summarizer falls back to the chat's own provider/model
+    /// ([`label_model_pin`]).
+    fn desired_pin(
+        &self,
+        purpose: &str,
+        key: &str,
+        provider: Option<String>,
+        model: Option<String>,
+    ) -> (Option<String>, Option<String>) {
+        if purpose.starts_with("labels") {
+            label_model_pin(provider, model, self.session_model(key))
+        } else {
+            (provider, model)
+        }
+    }
+
+    /// Apply a provider/model pair with `session/set_config_option`, best effort
+    /// and LOUD on refusal — unlike the review itself. A review that fails is
+    /// nobody's problem, but an env var that names a model the provider does not
+    /// serve would otherwise make the advisor silently never work again (the
+    /// cool-off then stops even the retries that would have shown it).
+    ///
+    /// Returns the last reply when every call landed (it may carry the new
+    /// `configOptions`), `None` when any call was refused (each is logged).
+    async fn apply_model_pin(
+        &self,
+        owner: &Arc<dyn crate::session::ChatEndpoint>,
+        wire: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        what: &str,
+    ) -> Option<Value> {
+        let mut last = None;
+        let mut ok = true;
+        for params in crate::advisor::model_pin_params(wire, provider, model) {
+            match crate::session::request(owner.as_ref(), "session/set_config_option", params.clone())
+                .await
             {
-                eprintln!(
-                    "grouse-core: {what} model pin refused ({}) — {}",
-                    params.get("configId").and_then(Value::as_str).unwrap_or("?"),
-                    error
-                );
+                Ok(reply) => last = Some(reply),
+                Err(error) => {
+                    ok = false;
+                    eprintln!(
+                        "grouse-core: {what} model pin refused ({}) — {}",
+                        params.get("configId").and_then(Value::as_str).unwrap_or("?"),
+                        error
+                    );
+                }
             }
         }
-        (provider, model)
+        if ok {
+            Some(last.unwrap_or(Value::Null))
+        } else {
+            None
+        }
+    }
+
+    /// Turn the label session's thinking effort off when the config options
+    /// advertise an `off` choice for it (a model that does not is simply left
+    /// alone). `replies` are searched in order, later ones overriding earlier:
+    /// the mint reply carries the full option list, a `set_config_option` reply
+    /// the post-pin one.
+    async fn apply_label_thinking_off(
+        &self,
+        owner: &Arc<dyn crate::session::ChatEndpoint>,
+        wire: &str,
+        replies: &[&Value],
+    ) -> Option<Value> {
+        let mut effort = None;
+        for reply in replies {
+            for option in crate::session::parse_config_options(reply) {
+                if option.id == "thinking_effort" {
+                    effort = Some(option);
+                }
+            }
+        }
+        let effort = effort?;
+        if effort.value == "off" {
+            return None;
+        }
+        let offers_off = effort.choices.is_empty()
+            || effort.choices.iter().any(|choice| choice.value == "off");
+        if !offers_off {
+            return None;
+        }
+        crate::session::request(
+            owner.as_ref(),
+            "session/set_config_option",
+            json!({ "sessionId": wire, "configId": "thinking_effort", "value": "off" }),
+        )
+        .await
+        .ok()
     }
 
     /// A config read that keeps "absent" and "could not ask" apart. The cached
@@ -1297,7 +1425,7 @@ rules, cwd={cwd}",
                 // review itself will surface the dead link if it is still dead.
                 return Some((hidden, wire));
             };
-            let desired = (provider, model);
+            let desired = self.desired_pin(purpose, key, provider, model);
             let applied = self
                 .inner
                 .state
@@ -1307,6 +1435,41 @@ rules, cwd={cwd}",
                 .cloned();
             if applied.as_ref() == Some(&desired) {
                 return Some((hidden, wire));
+            }
+            // Labels follow the CHAT's own model, which can differ between two
+            // passes on one endpoint (the user picked another model, or switched
+            // to a chat with one). Re-apply it on the existing hidden session —
+            // minting a fresh goose agent on every model change would be absurd.
+            // A pin with nothing to apply (back to the server default) cannot be
+            // expressed by set_config_option, so that still remints.
+            if purpose.starts_with("labels") && (desired.0.is_some() || desired.1.is_some()) {
+                if let Some(reply) = self
+                    .apply_model_pin(
+                        owner,
+                        &wire,
+                        desired.0.as_deref(),
+                        desired.1.as_deref(),
+                        what,
+                    )
+                    .await
+                {
+                    // A model switch can reset the effort choice; re-assert the
+                    // label session's thinking-off when the reply names it.
+                    if !crate::session::parse_config_options(&reply).is_empty() {
+                        let _ = self.apply_label_thinking_off(owner, &wire, &[&reply]).await;
+                    }
+                    self.note(format!(
+                        "hidden-session {purpose}: {what} pin changed ({} -> {}) — re-applied",
+                        pin_label(applied.as_ref()),
+                        pin_label(Some(&desired)),
+                    ));
+                    self.inner
+                        .state
+                        .lock()
+                        .summarizer_pins
+                        .insert(slot.to_string(), desired);
+                    return Some((hidden, wire));
+                }
             }
             self.note(format!(
                 "hidden-session {purpose}: {what} pin changed ({} -> {}) — minting a fresh one",
@@ -1420,9 +1583,11 @@ rules, cwd={cwd}",
             .summarizer_sessions
             .insert(slot.to_string(), (hidden.clone(), wire.clone()));
         self.hidden_created(purpose);
-        // The advisor and the label summarizer each honour their OWN operator
-        // keys, and neither follows the chat's model picker: a review and a chip
-        // label are not the conversation.
+        // The advisor honours its OWN operator keys and never follows the chat's
+        // model picker (a review is not the conversation). The label summarizer
+        // follows the CHAT's model — the operator keys override it for a
+        // cheaper/faster labeler — so a chip is written by the model the chat is
+        // actually using.
         if purpose.starts_with("advisor") {
             let pin = self.pin_advisor_model(owner, &wire).await;
             self.inner
@@ -1431,32 +1596,12 @@ rules, cwd={cwd}",
                 .summarizer_pins
                 .insert(slot.to_string(), pin);
         } else if purpose.starts_with("labels") {
-            let pin = self.pin_label_model(owner, &wire).await;
+            let pin = self.pin_label_model(owner, key, &wire, &reply).await;
             self.inner
                 .state
                 .lock()
                 .summarizer_pins
                 .insert(slot.to_string(), pin);
-            // A label is a few words: a reasoning model that spends its budget
-            // thinking answers with an empty string (measured on Qwen4-35B-A3B:
-            // thinking on + a small cap -> ""), and even when it does answer the
-            // thinking is pure latency. Turn effort off when the session offers
-            // it; a model that does not is simply left alone.
-            let offers_off = crate::session::parse_config_options(&reply)
-                .iter()
-                .any(|option| {
-                    option.id == "thinking_effort"
-                        && (option.choices.is_empty()
-                            || option.choices.iter().any(|choice| choice.value == "off"))
-                });
-            if offers_off {
-                let _ = crate::session::request(
-                    owner.as_ref(),
-                    "session/set_config_option",
-                    json!({ "sessionId": &wire, "configId": "thinking_effort", "value": "off" }),
-                )
-                .await;
-            }
         }
         Some((hidden, wire))
     }
@@ -1696,6 +1841,12 @@ rules, cwd={cwd}",
             match outcome {
                 Ok(reply) => {
                     let options = crate::session::parse_config_options(&reply);
+                    core.record_session_model(&key, &options);
+                    if options.is_empty() {
+                        // goose may answer a set_config_option with a bare
+                        // null: the pick still landed, so remember it.
+                        core.record_config_pick(&key, &config_id, &value);
+                    }
                     core.on_config_reply(options);
                     core.refresh_stamp(&key, false);
                 }
@@ -1785,5 +1936,29 @@ mod tests {
         assert_eq!(pin_label(Some(&model_only)), "(any) · m");
         assert_eq!(pin_label(None), "server default");
         assert_eq!(pin_label(Some(&(None, None))), "server default");
+    }
+
+    #[test]
+    fn the_labeler_follows_the_chats_model_unless_an_operator_pin_overrides_it() {
+        let chat = Some((
+            Some("gauvin-id".to_string()),
+            Some("Muse Glimmer 1.5".to_string()),
+        ));
+        // No operator pin: the chat's own provider/model.
+        assert_eq!(
+            label_model_pin(None, None, chat.clone()),
+            (Some("gauvin-id".to_string()), Some("Muse Glimmer 1.5".to_string()))
+        );
+        // An operator pin (either key) overrides the chat's model.
+        assert_eq!(
+            label_model_pin(Some("openai".to_string()), Some("m-small".to_string()), chat.clone()),
+            (Some("openai".to_string()), Some("m-small".to_string()))
+        );
+        assert_eq!(
+            label_model_pin(None, Some("m-only".to_string()), chat),
+            (None, Some("m-only".to_string()))
+        );
+        // Neither known: the server default (what a bare hidden session gets).
+        assert_eq!(label_model_pin(None, None, None), (None, None));
     }
 }

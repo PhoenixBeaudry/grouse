@@ -233,12 +233,17 @@ replaces the label with an `Upsert`.
   answer, the provisional label stands. The hidden session is emptied after every
   request (`_goose/unstable/session/conversation/truncate`) so its context cannot
   grow turn on turn.
-- **An operator can pin a faster model** for labels: `GROUSE_LABEL_MODEL` /
+- **Labels follow the chat's own model.** The hidden summarizer session is pinned
+  (provider, then model) to the provider/model the chat's config options report,
+  and re-pinned in place when the chat picks another model — a bare hidden session
+  would otherwise take the server default, which is not the chat's picker.
+  **An operator can still pin a faster model** as an override: `GROUSE_LABEL_MODEL` /
   `GROUSE_LABEL_PROVIDER` on the goose host (read through
-  `_goose/unstable/config/read`), same shape as the advisor's keys. Unset means the
-  chat's own model. A few words from a small local model answer in tens of
-  milliseconds where a cloud model costs a second or two — the difference between a
-  chip that names itself while you watch and one that arrives after the turn.
+  `_goose/unstable/config/read`), same shape as the advisor's keys; either key set
+  replaces the chat-model fallback. A few words from a small local model answer in
+  tens of milliseconds where a cloud model costs a second or two — the difference
+  between a chip that names itself while you watch and one that arrives after the
+  turn.
 - The work is skipped when the client turns it off (`set_run_summaries`), and the
   turn's phases are capped (`MAX_SUMMARIZED_STEPS`, 40) so an unusually long loop
   cannot turn this into a large request; phases past the cap keep their provisional
