@@ -390,8 +390,11 @@ QString Manager::turnDiag(const QString &sessionId) const
     if (!m_bridge || !m_bridge->isAvailable() || !m_bridge->api().grouse_turn_diag)
         return QString();
     const QByteArray sid = sessionId.toUtf8();
-    return m_bridge->takeString(
+    QString diag = m_bridge->takeString(
         m_bridge->api().grouse_turn_diag(m_bridge->handle(), sid.constData()));
+    if (!diag.isEmpty() && m_messageModel)
+        diag += QStringLiteral(" · ui rows %1").arg(m_messageModel->count());
+    return diag;
 }
 
 void Manager::setFeatures(bool v)

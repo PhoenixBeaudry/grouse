@@ -387,9 +387,9 @@ class ConnectionManager private constructor(context: Context) {
         val core = runCatching { core.turnDiag(sid) }.getOrNull().orEmpty()
         if (core.isEmpty()) {
             // Not (or no longer) a core turn: say so rather than nothing.
-            return " · no core turn · quiet ${quietSecs()}s"
+            return " · no core turn · quiet ${quietSecs()}s · ui rows=${messages.size}"
         }
-        return " · $core"
+        return " · $core · ui rows=${messages.size}"
     }
 
     /** App-side turn events, shown under the core's log: the core says what IT
@@ -461,7 +461,7 @@ class ConnectionManager private constructor(context: Context) {
         append("currentSession=").append(currentSession.value).append('\n')
         append("roamPeer=").append(currentRoamPeer).append(" turnInFlight=")
         append(turnInFlight).append(" owner=").append(turnInFlightSession).append('\n')
-        append("busy=").append(busy.value).append('\n')
+        append("busy=").append(busy.value).append(" rows=").append(messages.size).append('\n')
         for (line in appTurnLog) { append(line).append('\n') }
     }
 

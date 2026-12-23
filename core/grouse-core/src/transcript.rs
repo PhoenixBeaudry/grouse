@@ -1294,6 +1294,9 @@ pub struct TranscriptStore {
     /// just released) the state lock when it emits, and re-locking there would
     /// deadlock the runtime thread.
     hold: std::sync::atomic::AtomicBool,
+    /// How many emitted op batches were discarded because `hold` was set (a
+    /// stuck hold is one of the ways a fresh open can swallow a live turn).
+    held_drops: std::sync::atomic::AtomicU64,
     /// When this store last CHANGED (monotonic ms since the process's start).
     /// The turn watchdog reads it: a chat whose transcript has not moved and whose
     /// run the server no longer reports is a turn nothing can ever finish.
@@ -1318,6 +1321,7 @@ impl TranscriptStore {
         Self {
             listener,
             hold: std::sync::atomic::AtomicBool::new(false),
+            held_drops: std::sync::atomic::AtomicU64::new(0),
             last_change_ms: std::sync::atomic::AtomicU64::new(now_ms()),
             load_gate: tokio::sync::Mutex::new(()),
             state: Mutex::new(State {
@@ -2719,6 +2723,7 @@ impl TranscriptStore {
         // walk the history from the top (grouse#18). The release emits one
         // windowed paint of the result.
         if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
+            self.held_drops.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return;
         }
         for op in ops {
@@ -2754,6 +2759,11 @@ impl TranscriptStore {
     /// changes the cursor mid-hold does not need to emit it: the paint carries it.
     pub fn emissions_held(&self) -> bool {
         self.hold.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Op batches dropped by an active emission hold since process start.
+    pub fn held_drops(&self) -> u64 {
+        self.held_drops.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// How long since anything in this transcript changed. The turn watchdog's

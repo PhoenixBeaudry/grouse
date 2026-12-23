@@ -6,6 +6,16 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — turn-log diagnostics for invisible live turns (gh#111)
+
+- **Core + Android/Linux desktop:** the turn log now records, at send, the
+  displayed session key, whether store emissions are held, the item count and
+  whether the local echo ran; recent display transitions and `SessionGate` drops
+  ride as `TRACE` lines; and a `STATE` line reports the displayed store's hold,
+  held-op count, item count, replay/suppress flags. `turn_diag` (and both
+  clients' live readouts) now include `displayed`, `held`, `held_ops`,
+  `suppressing` and the UI row count, to pinpoint whether an invisible turn was
+  gated, held, or lost between core and client.
 ### Changed — per-endpoint actions menu with roam card editing
 
 - **Linux desktop:** each Roam endpoint row now opens one actions menu (⋮) with

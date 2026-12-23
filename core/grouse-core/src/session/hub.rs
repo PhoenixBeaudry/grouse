@@ -5,10 +5,26 @@
 //! Background sessions accumulate silently; only the displayed store paints.
 
 use super::*;
+use std::collections::VecDeque;
 
 // ---------------------------------------------------------------------------
 // One store per session, one display gate
 // ---------------------------------------------------------------------------
+
+/// A short, bounded history of display/gate decisions, included in `turn_log`
+/// so a turn whose rows never reached the screen can say why: the display
+/// owner moved, or the gate dropped an op for a session it did not own. Kept
+/// separately from the turn log (which is lifecycle only) so BOTH clients get
+/// the same answer from the shared core.
+type Trace = Arc<Mutex<VecDeque<String>>>;
+
+fn push_trace(trace: &Trace, line: String) {
+    let mut q = trace.lock();
+    if q.len() >= 60 {
+        q.pop_front();
+    }
+    q.push_back(line);
+}
 
 /// Every session the core knows about — the main connection's and every roam
 /// peer's — gets exactly one [`TranscriptStore`]. The `displayed` key is what
@@ -31,6 +47,8 @@ pub(crate) struct SessionHub {
     /// Sessions whose background store gained content since the last time they
     /// were displayed (the drawer's green dot).
     has_new: Mutex<HashSet<String>>,
+    /// Recent display transitions and gate drops, for `Core::turn_log`.
+    trace: Trace,
 }
 
 impl SessionHub {
@@ -41,6 +59,7 @@ impl SessionHub {
             page_targets: Mutex::new(HashMap::new()),
             displayed: Arc::new(RwLock::new(None)),
             has_new: Mutex::new(HashSet::new()),
+            trace: Arc::new(Mutex::new(VecDeque::new())),
         })
     }
 
@@ -56,6 +75,8 @@ impl SessionHub {
                 key: key.to_string(),
                 displayed: self.displayed.clone(),
                 inner: self.listener.clone(),
+                trace: self.trace.clone(),
+                last_drop: Mutex::new(None),
             },
         )));
         store.set_session(key);
@@ -106,6 +127,10 @@ impl SessionHub {
         let store = self.store(key);
         let previous = self.displayed.write().replace(key.to_string());
         if previous.as_deref() != Some(key) {
+            push_trace(
+                &self.trace,
+                format!("display {} -> {key}", previous.as_deref().unwrap_or("<none>")),
+            );
             store.mark_unpainted();
         }
         self.has_new.lock().remove(key);
@@ -114,7 +139,10 @@ impl SessionHub {
 
     /// Show no session (a fresh chat whose id is not known yet).
     pub(crate) fn clear_display(&self) {
-        *self.displayed.write() = None;
+        let previous = self.displayed.write().take();
+        if let Some(previous) = previous {
+            push_trace(&self.trace, format!("display {previous} -> <none>"));
+        }
     }
 
     pub(crate) fn is_displayed(&self, key: &str) -> bool {
@@ -148,6 +176,11 @@ impl SessionHub {
 
     pub(crate) fn has_new(&self, key: &str) -> bool {
         self.has_new.lock().contains(key)
+    }
+
+    /// Recent display/gate trace lines, oldest first (for `Core::turn_log`).
+    pub(crate) fn trace_lines(&self) -> Vec<String> {
+        self.trace.lock().iter().cloned().collect()
     }
 
     /// Drop a session's store (deleted session, closed peer).
@@ -204,11 +237,43 @@ struct SessionGate {
     key: String,
     displayed: Arc<RwLock<Option<String>>>,
     inner: Arc<dyn crate::CoreListener>,
+    trace: Trace,
+    /// Rate-limit a noisy background store's drop lines; the first dropped
+    /// structural op in a burst is the one that proves the gate closed.
+    last_drop: Mutex<Option<std::time::Instant>>,
 }
 
 impl SessionGate {
     fn shown(&self) -> bool {
         self.displayed.read().as_deref() == Some(self.key.as_str())
+    }
+
+    fn note_drop(&self, op: &crate::TranscriptOp) {
+        use crate::TranscriptOp as Op;
+        let desc = match op {
+            Op::Reset { session_id } => format!("Reset session={session_id}"),
+            Op::Upsert { item } => {
+                format!("Upsert id={} kind={:?} seq={}", item.id, item.kind, item.seq)
+            }
+            Op::Remove { id } => format!("Remove id={id}"),
+            Op::Window { oldest_id, has_older } => {
+                format!("Window oldest={oldest_id} has_older={has_older}")
+            }
+            // Chunk streams are sampled out: a background chat would flood the ring.
+            Op::AppendText { .. } | Op::AppendOutput { .. } => return,
+        };
+        let now = std::time::Instant::now();
+        {
+            let mut last = self.last_drop.lock();
+            if last.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(500)) {
+                return;
+            }
+            *last = Some(now);
+        }
+        push_trace(
+            &self.trace,
+            format!("gate drop key={} {desc}", self.key),
+        );
     }
 }
 
@@ -231,6 +296,8 @@ impl crate::CoreListener for SessionGate {
     fn on_item(&self, op: crate::TranscriptOp) {
         if self.shown() {
             self.inner.on_item(op);
+        } else {
+            self.note_drop(&op);
         }
     }
     fn on_usage(&self, used: i64, size: i64, cost: f64, currency: String) {

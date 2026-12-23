@@ -2805,6 +2805,31 @@ impl Core {
             let state = self.inner.state.lock();
             state.turn_log.iter().cloned().collect()
         };
+        // Paint-path evidence: the last display transitions and the gate drops
+        // that kept an op off the wire (e.g. an echo or a turn lost while a
+        // fresh open was replaying). Shared by both clients because it is core state.
+        for line in self.inner.hub.trace_lines() {
+            out.push(format!("  TRACE  {line}"));
+        }
+        if let Some(key) = self.inner.hub.displayed_key() {
+            let store = self.store_for(&key);
+            let (replaying, suppressing) = {
+                let state = self.inner.state.lock();
+                (
+                    state.replaying.contains(&key),
+                    state.suppressing.contains(&key),
+                )
+            };
+            out.push(format!(
+                "  STATE  displayed={} held={} held_ops={} items={} replaying={} suppressing={}",
+                key,
+                store.emissions_held(),
+                store.held_drops(),
+                store.len(),
+                replaying,
+                suppressing
+            ));
+        }
         // Panics last, so they read as the consequence of the lines above them.
         if let Ok(log) = panics().lock() {
             for line in log.iter() {
@@ -2815,12 +2840,13 @@ impl Core {
     }
 
     pub fn turn_diag(&self, session_id: String) -> String {
-        let (in_flight, run, replaying) = {
+        let (in_flight, run, replaying, suppressing) = {
             let state = self.inner.state.lock();
             (
                 state.in_flight.contains(&session_id),
                 state.active_runs.get(&session_id).cloned(),
                 state.replaying.contains(&session_id),
+                state.suppressing.contains(&session_id),
             )
         };
         if !in_flight {
@@ -2840,9 +2866,13 @@ impl Core {
             " · server run live"
         };
         format!(
-            "run {run} · idle {idle}s · {} items · {}{server}",
-            store.rich_transcript().len(),
+            "run {run} · idle {idle}s · {} items · {}{server} · displayed={} · held={} · held_ops={} · suppressing={}",
+            store.len(),
             if replaying { "replaying" } else { "live" },
+            if self.inner.hub.is_displayed(&session_id) { "yes" } else { "no" },
+            if store.emissions_held() { "yes" } else { "no" },
+            store.held_drops(),
+            if suppressing { "yes" } else { "no" },
         )
     }
 
@@ -3672,7 +3702,8 @@ impl Core {
         let text = crate::prompt_text(&prompt);
         let attachments = crate::prompt_attachments(&prompt);
         let images = crate::prompt_image_uris(&prompt);
-        if echo && (text.is_some() || attachments > 0 || !images.is_empty()) {
+        let echo_done = echo && (text.is_some() || attachments > 0 || !images.is_empty());
+        if echo_done {
             store.echo_prompt(
                 text.as_deref().unwrap_or(""),
                 attachments,
@@ -3720,7 +3751,19 @@ impl Core {
             // as a settled copy.
             state.incomplete.insert(session_id.clone());
         }
-        self.note(format!("send {session_id} wire={}", owner.wire_id(&session_id)));
+        let displayed = self
+            .inner
+            .hub
+            .displayed_key()
+            .unwrap_or_else(|| "<none>".to_string());
+        self.note(format!(
+            "send {session_id} wire={} displayed={} held={} items={} echoed={}",
+            owner.wire_id(&session_id),
+            displayed,
+            store.emissions_held(),
+            store.len(),
+            echo_done
+        ));
         let summary_owner = owner.clone();
         crate::roam::runtime().spawn(async move {
             let result = owner.request("session/prompt", params).await;
