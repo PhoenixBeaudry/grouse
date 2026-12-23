@@ -6,6 +6,15 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — a changed advisor model reaches the next review
+
+- **Core (both clients):** the advisor (and label) model pin was only applied when a hidden
+  session was first minted, and a successful review truncates and reuses that session — the
+  server keeps the model on the session, so changing the Advisor model (e.g. the per-endpoint
+  row on a Roam endpoint) kept running reviews on the old model until the hidden session
+  happened to be re-minted. The core now re-reads the operator's pin before every review,
+  remints the hidden session when it differs, and logs the pin (`advisor model pin: …`) in
+  the turn log so the applied model is checkable.
 ### Added — turn-log diagnostics for invisible live turns (gh#111)
 
 - **Core + Android/Linux desktop:** the turn log now records, at send, the

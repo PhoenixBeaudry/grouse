@@ -39,8 +39,11 @@ A second opinion on the turn that just ended, in a **dev** chat (`grouse.mode=de
   - **Both clients can now set it** (gh #49), and the editor writes the server's own config —
     it is not an app preference. Settings → Dev pins Main; each Roam endpoint's page pins THAT
     endpoint (`_goose/unstable/config/{read,upsert,remove}` addressed by peer label, `""` = Main).
-    Unset is a DELETED key, never an empty string. The pin is applied when the next review's
-    hidden session is minted, so a change needs no reconnect.
+    Unset is a DELETED key, never an empty string. The pin lives on the hidden review session
+    once applied, and a successful review truncates and reuses that session — so the core
+    re-reads both keys before every review and mints a fresh hidden session when they differ
+    from the pair it last pinned. A change therefore lands on the next review with no
+    reconnect and no app restart.
   - A model pinned without its provider resolves against whatever the hidden session already
     has; the picker sets both. A model the provider does not serve makes the pin fail loudly in
     the core's log rather than silently disabling the advisor.

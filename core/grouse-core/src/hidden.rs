@@ -6,6 +6,30 @@
 
 use super::*;
 
+/// The operator model-pin keys a hidden purpose honours (provider key, model key,
+/// log word), or `None` for a side channel that follows the server's default.
+fn hidden_pin_keys(purpose: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    if purpose.starts_with("advisor") {
+        Some((ADVISOR_PROVIDER_KEY, ADVISOR_MODEL_KEY, "advisor"))
+    } else if purpose.starts_with("labels") {
+        Some((LABEL_PROVIDER_KEY, LABEL_MODEL_KEY, "labels"))
+    } else {
+        None
+    }
+}
+
+/// A recorded pin, readable in the turn log: "provider · model", or the unset state.
+fn pin_label(pin: Option<&(Option<String>, Option<String>)>) -> String {
+    match pin {
+        Some((provider, model)) if provider.is_some() || model.is_some() => format!(
+            "{} · {}",
+            provider.as_deref().unwrap_or("(any)"),
+            model.as_deref().unwrap_or("(any)"),
+        ),
+        _ => "server default".to_string(),
+    }
+}
+
 impl Core {
     // -- My Day plumbing (`tasks.rs` holds the pure half) --------------------
 
@@ -921,8 +945,9 @@ rules, cwd={cwd}",
         .await;
     }
 
-    /// Pin the operator's advisor model on a freshly minted hidden session, if the
-    /// server advertises one (see [`ADVISOR_MODEL_KEY`]).
+    /// Pin the operator's advisor model on a hidden session, if the server
+    /// advertises one (see [`ADVISOR_MODEL_KEY`]). Returns the pair that was
+    /// applied so the cache can tell when the server config changes later.
     ///
     /// Best effort, and LOUD on refusal — unlike the review itself. A review that fails
     /// is nobody's problem, but an env var that names a model the provider does not serve
@@ -932,9 +957,9 @@ rules, cwd={cwd}",
         &self,
         owner: &Arc<dyn crate::session::ChatEndpoint>,
         wire: &str,
-    ) {
+    ) -> (Option<String>, Option<String>) {
         self.pin_model(owner, wire, ADVISOR_PROVIDER_KEY, ADVISOR_MODEL_KEY, "advisor")
-            .await;
+            .await
     }
 
     /// Pin the operator's label model on the summarizer's hidden session, if one
@@ -944,9 +969,9 @@ rules, cwd={cwd}",
         &self,
         owner: &Arc<dyn crate::session::ChatEndpoint>,
         wire: &str,
-    ) {
+    ) -> (Option<String>, Option<String>) {
         self.pin_model(owner, wire, LABEL_PROVIDER_KEY, LABEL_MODEL_KEY, "labels")
-            .await;
+            .await
     }
 
     async fn pin_model(
@@ -956,9 +981,14 @@ rules, cwd={cwd}",
         provider_key: &str,
         model_key: &str,
         what: &str,
-    ) {
+    ) -> (Option<String>, Option<String>) {
         let provider = self.read_config(owner, provider_key).await;
         let model = self.read_config(owner, model_key).await;
+        self.note(format!(
+            "{what} model pin: provider={} model={}",
+            provider.as_deref().unwrap_or("(server default)"),
+            model.as_deref().unwrap_or("(server default)"),
+        ));
         for params in crate::advisor::model_pin_params(wire, provider.as_deref(), model.as_deref())
         {
             if let Err(error) =
@@ -972,6 +1002,32 @@ rules, cwd={cwd}",
                 );
             }
         }
+        (provider, model)
+    }
+
+    /// A config read that keeps "absent" and "could not ask" apart. The cached
+    /// hidden-session pin is only compared when BOTH reads answered; a dead link
+    /// must not look like an empty pin and cost the session a needless remint.
+    async fn read_pin_config(
+        &self,
+        owner: &Arc<dyn crate::session::ChatEndpoint>,
+        key: &str,
+    ) -> Option<Option<String>> {
+        let reply = crate::session::request(
+            owner.as_ref(),
+            "_goose/unstable/config/read",
+            json!({ "key": key, "isSecret": false }),
+        )
+        .await
+        .ok()?;
+        Some(
+            reply
+                .get("value")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+        )
     }
 
     /// A non-secret config value from the SERVER (`_goose/unstable/config/read`), which
@@ -1014,15 +1070,51 @@ rules, cwd={cwd}",
         slot: &str,
         purpose: &str,
     ) -> Option<(String, String)> {
-        if let Some(pair) = self
+        let cached = self
             .inner
             .state
             .lock()
             .summarizer_sessions
             .get(slot)
-            .cloned()
-        {
-            return Some(pair);
+            .cloned();
+        if let Some((hidden, wire)) = cached {
+            let Some(keys) = hidden_pin_keys(purpose) else {
+                return Some((hidden, wire));
+            };
+            let (provider_key, model_key, what) = keys;
+            // The pin lives on the server SESSION (the hidden one) once applied, so a
+            // cached session kept the model it was minted with. Re-read the operator's
+            // keys before every review: clearing or changing the Advisor model on a box
+            // (the per-endpoint row on a phone, say) has to reach the next review, not
+            // wait for the session to be minted again — which in normal use never
+            // happens, because a successful review truncates and reuses it.
+            let (Some(provider), Some(model)) = (
+                self.read_pin_config(owner, provider_key).await,
+                self.read_pin_config(owner, model_key).await,
+            ) else {
+                // Could not ask (link down, mid-reconnect): leave the cache alone; the
+                // review itself will surface the dead link if it is still dead.
+                return Some((hidden, wire));
+            };
+            let desired = (provider, model);
+            let applied = self
+                .inner
+                .state
+                .lock()
+                .summarizer_pins
+                .get(slot)
+                .cloned();
+            if applied.as_ref() == Some(&desired) {
+                return Some((hidden, wire));
+            }
+            self.note(format!(
+                "hidden-session {purpose}: {what} pin changed ({} -> {}) — minting a fresh one",
+                pin_label(applied.as_ref()),
+                pin_label(Some(&desired)),
+            ));
+            let mut state = self.inner.state.lock();
+            state.summarizer_sessions.remove(slot);
+            state.summarizer_pins.remove(slot);
         }
         if !self.hidden_ready(purpose) {
             return None;
@@ -1131,9 +1223,19 @@ rules, cwd={cwd}",
         // keys, and neither follows the chat's model picker: a review and a chip
         // label are not the conversation.
         if purpose.starts_with("advisor") {
-            self.pin_advisor_model(owner, &wire).await;
+            let pin = self.pin_advisor_model(owner, &wire).await;
+            self.inner
+                .state
+                .lock()
+                .summarizer_pins
+                .insert(slot.to_string(), pin);
         } else if purpose.starts_with("labels") {
-            self.pin_label_model(owner, &wire).await;
+            let pin = self.pin_label_model(owner, &wire).await;
+            self.inner
+                .state
+                .lock()
+                .summarizer_pins
+                .insert(slot.to_string(), pin);
             // A label is a few words: a reasoning model that spends its budget
             // thinking answers with an empty string (measured on Qwen4-35B-A3B:
             // thinking on + a small cap -> ""), and even when it does answer the
@@ -1408,5 +1510,34 @@ rules, cwd={cwd}",
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_model_pinned_purposes_have_pin_keys() {
+        assert_eq!(
+            hidden_pin_keys("advisor:roam:Phaethon"),
+            Some((ADVISOR_PROVIDER_KEY, ADVISOR_MODEL_KEY, "advisor"))
+        );
+        assert_eq!(
+            hidden_pin_keys("labels"),
+            Some((LABEL_PROVIDER_KEY, LABEL_MODEL_KEY, "labels"))
+        );
+        assert_eq!(hidden_pin_keys("file:Phaethon"), None);
+        assert_eq!(hidden_pin_keys("tasks"), None);
+    }
+
+    #[test]
+    fn a_pin_label_spells_out_the_applied_pair_and_the_unset_state() {
+        let pin = (Some("gauvin-id".to_string()), Some("Muse Glimmer 1.5".to_string()));
+        assert_eq!(pin_label(Some(&pin)), "gauvin-id · Muse Glimmer 1.5");
+        let model_only = (None, Some("m".to_string()));
+        assert_eq!(pin_label(Some(&model_only)), "(any) · m");
+        assert_eq!(pin_label(None), "server default");
+        assert_eq!(pin_label(Some(&(None, None))), "server default");
     }
 }

@@ -1188,6 +1188,13 @@ struct CoreState {
     /// One reusable hidden summarizer per endpoint (`""` = main, else the peer
     /// label): `(display id, wire id)`. Truncated after every use.
     summarizer_sessions: HashMap<String, (String, String)>,
+    /// The `(provider, model)` operator pin last applied to each cached hidden
+    /// summarizer session (same slot keys as `summarizer_sessions`). The pin is
+    /// RE-READ before every review: a config change (e.g. the Advisor model row on a
+    /// Roam endpoint) must not wait for the hidden session to be re-minted — the
+    /// server holds the model on the session, so a cached one kept the old model
+    /// forever and the new setting appeared never to take effect.
+    summarizer_pins: HashMap<String, (Option<String>, Option<String>)>,
     /// The ask each chat's current turn is answering, captured when the prompt was sent: a
     /// user message typed MID-turn must not become the "request" the review measures against.
     turn_ask: HashMap<String, String>,
