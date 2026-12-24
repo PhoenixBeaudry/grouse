@@ -13,6 +13,13 @@ All notable changes to Grouse are recorded here. The format is based on
   names, so goose built-ins and recipe slash commands show what they do in the composer's
   autocomplete on both clients. The C ABI slot is unchanged (JSON entries with the extra
   fields); the desktop parses the objects and Android uses the generated record.
+### Changed — the dev-chat advisor reviews tool-using turns only, and `/advisor` runs it on demand
+
+- **Core (both clients):** the automatic dev-chat advisor review now runs only when the turn
+  had reviewable tool calls — a prose-only turn is skipped, and so is a turn whose only
+  tools were web searches/fetches. The new Grouse-local `/advisor` slash command (merged into
+  the slash-command offer while the advisor switch is on, intercepted in the core so it never
+  reaches goose) reviews the last completed turn on demand, bypassing the gate.
 ### Fixed — the label summarizer follows the chat's own model
 
 - **Core (both clients):** the run-label summarizer's hidden session was minted
