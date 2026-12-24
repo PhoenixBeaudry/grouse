@@ -90,6 +90,13 @@ pub(crate) trait DispatchHost: Send + Sync {
     /// like it is re-downloaded on each switch. Empty means "unknown"; callers
     /// fall back to their own copy.
     fn freshness(&self, key: &str) -> String;
+    /// The config options last reported for `key` (the chat's own provider /
+    /// model / effort). A live-turn open binds without a `session/load`, so it
+    /// re-emits these instead of leaving another chat's picker on screen.
+    /// Default: nothing known (test hosts).
+    fn session_config(&self, _key: &str) -> Vec<ConfigOption> {
+        Vec::new()
+    }
     /// Whether `key`'s store is known to be truncated (a turn in flight, or one
     /// that ended in error), so a plan may not treat it as current or use it as
     /// a merge base. The peer used to pass a hard-coded `false` here.
@@ -296,6 +303,13 @@ impl DispatchHost for PrefixHost {
     /// invisible to the compiler, so the regression test lives next to the peer.
     fn freshness(&self, key: &str) -> String {
         self.host().map(|host| host.freshness(key)).unwrap_or_default()
+    }
+    fn session_config(&self, key: &str) -> Vec<ConfigOption> {
+        // FORWARDED so a live-turn reopen on a peer re-emits the PEER chat's
+        // own config, exactly like the main wire's cached options.
+        self.host()
+            .map(|host| host.session_config(key))
+            .unwrap_or_default()
     }
     fn is_incomplete(&self, key: &str) -> bool {
         self.host().is_some_and(|host| host.is_incomplete(key))

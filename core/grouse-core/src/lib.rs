@@ -1200,6 +1200,12 @@ struct CoreState {
     /// provider/model, not the chat's picker — so the run-label summarizer reads
     /// this back to follow the chat's own model (see `hidden::label_model_pin`).
     session_models: HashMap<String, (Option<String>, Option<String>)>,
+    /// The config option list each chat last reported (provider, model, effort,
+    /// …), keyed by display id. A chat reopened while ITS turn is streaming
+    /// binds locally with no `session/load` (see `open_session_inner`), so its
+    /// picker options are re-emitted from here instead of leaving the previous
+    /// chat's on screen.
+    session_configs: HashMap<String, Vec<ConfigOption>>,
     /// The server the connection (and reconnects) use.
     last_config: Option<ServerConfig>,
     /// Display ids with a turn on the wire. A turn in chat A must not gate
@@ -2236,6 +2242,26 @@ impl Core {
                 let this = self.clone();
                 let sid = session_id.clone();
                 let c = cwd.clone();
+                if bind_only {
+                    // A turn is STREAMED into this store over THIS connection,
+                    // so the wire is already attached to the session and its
+                    // updates already route here. A `session/load` would replay
+                    // rows the store already holds — and, worse, the load opens
+                    // a suppression window over the session for as long as it
+                    // runs, dropping every LIVE chunk that arrives in it (gh#111:
+                    // a chat reopened mid-turn lost the CoT, tool rows and reply
+                    // tail streamed during that window). Bind locally instead:
+                    // the session id moves, the chat's own config comes back,
+                    // and the live stream keeps painting.
+                    crate::roam::runtime().spawn(async move {
+                        this.clear_open_watch_for(gen);
+                        conn.bind_session(&sid);
+                        this.emit_session_config(&sid);
+                        this.announce_live_bind(&sid, true);
+                        this.on_conn_status(ConnectionStatus::Ready);
+                    });
+                    return;
+                }
                 crate::roam::runtime().spawn(async move {
                     // No handshake is involved, so drop any watch from this
                     // generation: a later Ready must not announce this bind a
@@ -3664,6 +3690,26 @@ impl Core {
 // turn lifecycle, caches, reply handling and remote-change resync.
 // ---------------------------------------------------------------------------
 
+/// Merge a partial or full config-option list into `existing`: an incoming
+/// option that carries no `choices` (a `set_config_option` reply, or a typed
+/// `config_option_update`) must not wipe the list already known for that id.
+fn merge_config_options(existing: &mut Vec<ConfigOption>, options: Vec<ConfigOption>) {
+    for option in options {
+        match existing.iter_mut().find(|o| o.id == option.id) {
+            Some(current) => {
+                current.value = option.value.clone();
+                if !option.name.is_empty() {
+                    current.name = option.name;
+                }
+                if !option.choices.is_empty() {
+                    current.choices = option.choices;
+                }
+            }
+            None => existing.push(option),
+        }
+    }
+}
+
 impl Core {
 
     /// The store of the chat the UI is showing, if any.
@@ -4621,20 +4667,48 @@ impl Core {
     /// that should follow the chat (the run-label summarizer) read this back;
     /// a hidden session minted with bare `session/new` would otherwise run on
     /// the SERVER default, not the chat's picker.
+    ///
+    /// Also keeps the chat's full option list (`session_configs`): a reopen of
+    /// a live-turn chat binds locally with no `session/load` (see
+    /// `open_session_inner`), so [`Core::emit_session_config`] re-emits these
+    /// rather than leaving another chat's model picker on screen.
     pub(crate) fn record_session_model(&self, key: &str, options: &[ConfigOption]) {
         if key.is_empty() {
             return;
         }
-        let Some((provider, model)) = model_from_config(options) else {
-            return;
-        };
+        let parsed = model_from_config(options);
         let mut state = self.inner.state.lock();
-        let entry = state.session_models.entry(key.to_string()).or_default();
-        if provider.is_some() {
-            entry.0 = provider;
+        if !options.is_empty() {
+            merge_config_options(
+                state.session_configs.entry(key.to_string()).or_default(),
+                options.to_vec(),
+            );
         }
-        if model.is_some() {
-            entry.1 = model;
+        if let Some((provider, model)) = parsed {
+            let entry = state.session_models.entry(key.to_string()).or_default();
+            if provider.is_some() {
+                entry.0 = provider;
+            }
+            if model.is_some() {
+                entry.1 = model;
+            }
+        }
+    }
+
+    /// Re-emit the config options last reported for `key` — the session's own
+    /// provider / model / thinking effort, for the picker. No-op when this
+    /// process has never seen a config list for the chat.
+    pub(crate) fn emit_session_config(&self, key: &str) {
+        let options = self
+            .inner
+            .state
+            .lock()
+            .session_configs
+            .get(key)
+            .cloned()
+            .unwrap_or_default();
+        if !options.is_empty() {
+            self.on_config_reply(options);
         }
     }
 
@@ -4679,20 +4753,7 @@ impl Core {
         }
         {
             let mut state = self.inner.state.lock();
-            for option in options {
-                match state.config.iter_mut().find(|o| o.id == option.id) {
-                    Some(existing) => {
-                        existing.value = option.value.clone();
-                        if !option.name.is_empty() {
-                            existing.name = option.name;
-                        }
-                        if !option.choices.is_empty() {
-                            existing.choices = option.choices;
-                        }
-                    }
-                    None => state.config.push(option),
-                }
-            }
+            merge_config_options(&mut state.config, options);
         }
         let snapshot = self.inner.state.lock().config.clone();
         self.inner.listener.on_config(snapshot);
@@ -5832,6 +5893,15 @@ impl crate::session::DispatchHost for Core {
             .state
             .lock()
             .session_freshness
+            .get(key)
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn session_config(&self, key: &str) -> Vec<ConfigOption> {
+        self.inner
+            .state
+            .lock()
+            .session_configs
             .get(key)
             .cloned()
             .unwrap_or_default()
@@ -7231,5 +7301,49 @@ mod tests {
         assert_eq!(list[1].mime, "image/png");
         assert_eq!(list[1].seq, 1);
         assert!(list[1].preview.starts_with("data:image/png"));
+    }
+
+    /// gh#111: the label summarizer follows the chat's model, and while the
+    /// chat's model is UNKNOWN that is no opinion — not "the server default".
+    /// Reading unknown as a change to the server default re-pinned the cached
+    /// hidden session and minted a fresh goose agent for nothing on every pass
+    /// (`labels pin changed (opencode_go · deepseek-v4.1-flash -> server
+    /// default) — minting a fresh one`).
+    #[test]
+    fn the_label_pin_has_no_opinion_while_the_chat_model_is_unknown() {
+        let (core, _) = core();
+        let option = |id: &str, value: &str| ConfigOption {
+            id: id.to_string(),
+            value: value.to_string(),
+            name: String::new(),
+            choices: Vec::new(),
+        };
+        core.record_session_model(
+            "sess-known",
+            &[option("provider", "gauvin-id"), option("model", "Muse Glimmer 1.5")],
+        );
+        assert_eq!(
+            core.desired_pin("labels", "sess-known", None, None),
+            Some((
+                Some("gauvin-id".to_string()),
+                Some("Muse Glimmer 1.5".to_string())
+            )),
+            "labels follow the chat's own provider/model"
+        );
+        assert_eq!(
+            core.desired_pin("labels", "sess-unknown", None, None),
+            None,
+            "an unknown chat model must leave the label pin alone"
+        );
+        assert_eq!(
+            core.desired_pin("labels", "sess-unknown", Some("openai".to_string()), None),
+            Some((Some("openai".to_string()), None)),
+            "an operator pin is an opinion even when the chat's model is unknown"
+        );
+        assert_eq!(
+            core.desired_pin("advisor:roam:Phaethon", "sess-unknown", None, None),
+            Some((None, None)),
+            "the advisor keeps its unset = server default meaning"
+        );
     }
 }

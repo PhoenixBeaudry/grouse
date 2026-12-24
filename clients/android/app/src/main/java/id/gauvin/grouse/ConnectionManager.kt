@@ -494,19 +494,21 @@ class ConnectionManager private constructor(context: Context) {
         publishQueue(sessionId)
     }
 
-    /** A new wire cannot deliver the old turns' RunEnded: drop every turn. */
+    /** A new main wire cannot deliver the old MAIN turns' RunEnded: drop those,
+     *  leaving roam peers' turns alone (they ride their own connections and
+     *  still deliver theirs — the old clear wiped them too, gh#111). */
     private fun clearTurnState() {
-        inFlight.clear()
-        activeRunIds.clear()
-        turnInFlight = false
-        turnInFlightSession = null
-        busy.value = false
+        val dropped = inFlight.filter { !it.startsWith("roam:") }
+        inFlight.removeAll(dropped.toSet())
+        val droppedRuns = activeRunIds.keys.filter { !it.startsWith("roam:") }
+        droppedRuns.forEach { activeRunIds.remove(it) }
+        for (sid in dropped) wake.releaseSession(sid, "clear-turn-state")
+        // Re-derive what the on-screen chat still owns: a roam chat keeps its
+        // turn across a main-wire reconnect; a dropped main chat goes idle.
+        resetTurnRouting(currentSession.value)
         compacting.value = false
         compactionStatus.value = ""
-        activeRunId = null
-        activeRunIdState.value = null
         streamingRowId.value = null
-        wake.releaseAll("clear-turn-state")
     }
 
 
@@ -5309,15 +5311,6 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             else pendingNewSessionAfterConnect = true
             return
         }
-        // A new client can't receive the old turn's RunEnded, so clear turn state here.
-        // Otherwise a hung/dropped turn leaves busy=true and every new chat + reconnect
-        // inherits a stuck "goose is thinking…" with nothing sent. Same logic for compacting.
-        //
-        // NOT for an attach: that reconnect exists because the chat on screen belongs to a
-        // PEER, whose turn this wire never carried. Wiping it here froze a peer's streaming
-        // reply mid-flight (spinner cleared, markdown settling stopped) every time the main
-        // socket dropped.
-        if (!attachOnly) clearTurnState()
         // Live reuse (core already Ready on same host/port/key) must not
         // flip to `connecting`/`Loading 0` — the wire stays up. Only a true
         // reconnect (new host/port/key or no wire) shows connecting.
@@ -5326,13 +5319,25 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // wire has no session and is still perfectly reusable — dialling again for every
         // first open would throw away the socket the attach just built.
         val canReuseLive = core.connected() && lastConfig != null && lastConfig == base
+        // A new main connection can't receive the old main turns' RunEnded, so clear
+        // those here. Otherwise a hung/dropped turn leaves busy=true and every new chat +
+        // reconnect inherits a stuck "goose is thinking…" with nothing sent. Same logic
+        // for compacting.
+        //
+        // NOT for an attach (the chat on screen belongs to a PEER, whose turn this wire
+        // never carried — wiping it froze a peer's streaming reply every time the main
+        // socket dropped), and NOT for a live REUSE: the same connection still streams
+        // its turns and still delivers their RunEnded. Clearing there wiped the in-flight
+        // set, run ids and wake owners of every chat — roam peers included — on every
+        // open (gh#111).
+        if (!attachOnly && !canReuseLive) clearTurnState()
         if (!canReuseLive) {
             live = false; connecting = true; online.value = false
             liveModelsFetchedFor = null
             desiredApplied = false
         } else {
-            // Reuse: keep `live`/`online` as-is; still clear per-chat turn
-            // state so the new chat starts clean.
+            // Reuse: keep `live`/`online` as-is; per-chat turn state is re-derived
+            // from the surviving turns by resetTurnRouting when the chat opens.
             liveModelsFetchedFor = null
             desiredApplied = false
         }

@@ -35,6 +35,46 @@ All notable changes to Grouse are recorded here. The format is based on
   recipes (title + description) and starts one with `runRecipe` — the composer-side entry
   point for recipe-backed presets such as a Deep Research recipe (prompt, tools and model
   live in the recipe on the server).
+### Fixed — a chat reopened mid-turn keeps its live stream (gh#111)
+
+- **Core (both clients):** opening (or fully refreshing) a chat whose turn is
+  still streaming used to send a bind-only `session/load`, and the load's
+  fresh-cache suppression window made `accepts_chat` drop every LIVE chunk that
+  arrived for that session while the load answered — the CoT, tool rows and
+  reply tail went invisible until the next open. The live-turn open now binds
+  locally with no wire load at all on both the main wire and a roam peer (the
+  connection streaming the turn is already attached to the session), and
+  re-emits the chat's own provider/model/effort from a per-session config cache
+  so the picker does not keep another chat's options. A spine test drives
+  send → switch chat → reopen the live chat and asserts no `session/load` is
+  sent and a live chunk still lands.
+- **Android:** `ConnectionManager.open()` cleared ALL turn state (the in-flight
+  set, active run ids and the wake-lock owners — roam peers included) on every
+  main-wire open, including a live reuse on the same connection where turns are
+  still streaming and still deliver `RunEnded`. It now clears only the main
+  wire's turns and only when a new wire is actually dialed; a live reuse keeps
+  every turn as it was.
+
+### Fixed — the label summarizer keeps its pin while the chat's model is unknown (gh#111)
+
+- **Core (both clients):** with no `GROUSE_LABEL_*` override the label pin is the
+  chat's own provider/model, and when the chat's model was not recorded yet the
+  pin read as `(None, None)` — "server default" — which differed from the applied
+  pin, so `hidden_session` dropped the cached label session and minted a fresh
+  goose agent on every pass (`labels pin changed (opencode_go · deepseek-v4.1-flash
+  -> server default) — minting a fresh one`, in the gh#111 turn log). "Unknown"
+  now means no opinion: the cached session keeps its pin, and the pin is only
+  re-applied (in place) once the chat's model is known.
+
+### Fixed — the label summarizer keeps its pin while a chat's model is unknown (gh#111)
+
+- **Core (both clients):** the label summarizer follows the chat's own
+  provider/model, but when the chat's model was not yet known to the core (its
+  config options had not been reported) the desired pin read as "server
+  default". That differed from the applied pin, so every label pass logged
+  `labels pin changed (… -> server default) — minting a fresh one` and refreshed
+  the hidden session for nothing. An unknown chat model is now "no opinion":
+  the hidden session keeps its existing pin instead of being reminted.
 ### Fixed — the label summarizer follows the chat's own model
 
 - **Core (both clients):** the run-label summarizer's hidden session was minted
