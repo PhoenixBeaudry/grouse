@@ -113,8 +113,14 @@ that makes it pleasant:
   streaming and rendered once the turn ends
 - **composer**: Return sends, ⌥↩ starts a new line. Under the text: attach (📎, or drop
   files on the box; uploaded through the core's `sendPromptWithPaths`), the model picker,
-  the context ring, and one round button that is Send, or Stop while a reply runs and
+  **Presets** (the server's saved recipes as one-tap starts, gh#124), the
+  context ring, and one round button that is Send, or Stop while a reply runs and
   nothing is typed (⌘. also stops)
+- **slash commands** (gh#125): typing `/` suggests what the server announced — name,
+  input hint and description, recipe commands included — plus the local `/advisor` while
+  the advisor switch is on
+- **files / artifacts** (gh#123): the toolbar's folder button lists the chat's files and
+  images (the core's `artifacts(sessionId:)` shelf), with Fetch/Open for shared files
 - **context**: click the donut for the breakdown by category (expand one for its parts),
   with Compact and Clear Context; right-click the donut for the same actions
 - **reload**: the toolbar's ↻ (or Chat ▸ Reload Chat, ⌘R) fetches only what changed;
@@ -136,9 +142,9 @@ pinned card fingerprint is read from the core and can be cleared from the peer's
 menu; the next dial re-enrolls the pasted card (verify it out of band first).
 
 Deliberately NOT yet: Markdown as real block views, inline image rendering, full roam configuration,
-provider/model pickers, recipe/schedule authoring (the server-initiated parameter form IS
-implemented), skills/extensions, My Day, threads, MCP Apps, notifications, speech, and the
-two scroll/windowing refinements. Each is a known, sized piece rather than a surprise.
+recipe/schedule authoring (the server-initiated parameter form IS implemented),
+skills/extensions, threads, MCP Apps, notifications, speech, and the two scroll/windowing
+refinements. Each is a known, sized piece rather than a surprise.
 
 ## Layout
 

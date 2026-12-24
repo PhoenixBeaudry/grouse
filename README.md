@@ -33,7 +33,7 @@ transcripts and send prompts.
 |---|---|---|---|---|
 | Android | Kotlin + Jetpack Compose | Supported | [![Android](https://github.com/ccgauvin94/grouse/actions/workflows/android.yml/badge.svg)](https://github.com/ccgauvin94/grouse/actions/workflows/android.yml) | [APK](https://github.com/ccgauvin94/grouse/releases/latest/download/grouse-android.apk) |
 | Linux | Qt 6 + KF6 Kirigami | Supported | [![Flatpak](https://github.com/ccgauvin94/grouse/actions/workflows/flatpak.yml/badge.svg)](https://github.com/ccgauvin94/grouse/actions/workflows/flatpak.yml) | [Flatpak](https://github.com/ccgauvin94/grouse/releases/latest/download/grouse-desktop.flatpak) |
-| macOS | SwiftUI | Experimental — spike + first app slice; no CI compile or release ([notes](clients/macos/README.md)) | | |
+| macOS | SwiftUI | Beta — included in 0.4; built on a Mac (`clients/macos/build.sh`), no CI compile or release artifact yet ([notes](clients/macos/README.md)) | | |
 | iOS | SwiftUI | Not planned* | | |
 | TUI | Rust | Planned | | |
 

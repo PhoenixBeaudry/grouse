@@ -4,7 +4,16 @@ All notable changes to Grouse are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4] - 2026-12-24
+
+### Added — the macOS (SwiftUI) client joins the release
+
+- **macOS:** 0.4 is the first release that includes the SwiftUI Mac app. It carries this
+  release's client features: composer slash-command suggestions (name, input hint and
+  description, including the local `/advisor`), composer **Presets** (the server's saved
+  recipes as one-tap starts) and the chat's **Files / artifacts shelf** (`Core.artifacts`,
+  with Fetch/Open for server-shared files). Built on a Mac with `clients/macos/build.sh`;
+  no CI compile or notarized release artifact yet (see `clients/macos/README.md`).
 
 ### Added — slash commands carry their description and input hint (recipe commands)
 
@@ -66,15 +75,6 @@ All notable changes to Grouse are recorded here. The format is based on
   now means no opinion: the cached session keeps its pin, and the pin is only
   re-applied (in place) once the chat's model is known.
 
-### Fixed — the label summarizer keeps its pin while a chat's model is unknown (gh#111)
-
-- **Core (both clients):** the label summarizer follows the chat's own
-  provider/model, but when the chat's model was not yet known to the core (its
-  config options had not been reported) the desired pin read as "server
-  default". That differed from the applied pin, so every label pass logged
-  `labels pin changed (… -> server default) — minting a fresh one` and refreshed
-  the hidden session for nothing. An unknown chat model is now "no opinion":
-  the hidden session keeps its existing pin instead of being reminted.
 ### Fixed — the label summarizer follows the chat's own model
 
 - **Core (both clients):** the run-label summarizer's hidden session was minted
