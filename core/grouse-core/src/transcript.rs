@@ -3728,7 +3728,7 @@ mod tests {
         fn on_roam_sessions(&self, _label: String, _sessions: Vec<SessionSummary>) {}
         fn on_peer_new_session(&self, _label: String, _session_id: String) {}
         fn on_active_run(&self, _session_id: String, _run_id: String) {}
-        fn on_commands(&self, _commands: Vec<String>) {}
+        fn on_commands(&self, _commands: Vec<crate::SlashCommand>) {}
         fn on_session_open_failed(&self, _session_id: String, _message: String) {}
         fn on_tasks(&self, _: String) {}
     }

@@ -151,16 +151,21 @@ internal fun ChatComposer(
                 // Slash-command autocomplete (goose's available commands).
                 val slash = input.startsWith("/") && !input.contains(' ')
                 if (slash) {
-                    val matches = cm.commands.value.filter { it.startsWith(input.drop(1), true) }.take(6)
+                    val matches = cm.commands.value.filter { it.name.startsWith(input.drop(1), true) }.take(6)
                     if (matches.isNotEmpty()) Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
-                            matches.forEach { name ->
-                                Text("/$name", modifier = Modifier.fillMaxWidth()
-                                    .clickable { onInputChange("/$name ") }.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.bodyMedium)
+                            matches.forEach { cmd ->
+                                Column(modifier = Modifier.fillMaxWidth()
+                                    .clickable { onInputChange("/${cmd.name} ") }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text("/${cmd.name}" + if (cmd.hint.isNotBlank()) " ${cmd.hint}" else "",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    if (cmd.description.isNotBlank())
+                                        Text(cmd.description, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }

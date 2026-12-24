@@ -38,7 +38,7 @@ public extension CoreListener {
     func onRoamSessions(label: String, sessions: [SessionSummary]) {}
     func onPeerNewSession(label: String, sessionId: String) {}
     func onActiveRun(sessionId: String, runId: String) {}
-    func onCommands(commands: [String]) {}
+    func onCommands(commands: [SlashCommand]) {}
     func onSessionOpenFailed(sessionId: String, message: String) {}
     func onSessionOpened(sessionId: String) {}
     func onTasks(tasks: String) {}

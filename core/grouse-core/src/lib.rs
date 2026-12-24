@@ -609,6 +609,22 @@ pub struct ConfigChoice {
     pub name: String,
 }
 
+/// One slash command a client can offer right now (ACP `AvailableCommand`).
+///
+/// Carries the description and the input hint, not just a name: recipe slash
+/// commands are otherwise indistinguishable from goose's built-ins in the
+/// composer's autocomplete.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SlashCommand {
+    /// Command name as advertised (the composer prepends the `/`).
+    pub name: String,
+    /// Human-readable description, when the server (or a local command) has one.
+    pub description: String,
+    /// Placeholder for free text typed after the command name; empty when the
+    /// command takes none.
+    pub hint: String,
+}
+
 /// The `(provider, model)` a config-option list reports, when it names either.
 ///
 /// Options with an empty value are ignored: a partial update that carries only
@@ -792,7 +808,7 @@ pub trait CoreListener: Send + Sync {
     /// (gap 1: makes session/steer reachable).
     fn on_active_run(&self, session_id: String, run_id: String);
     /// Slash commands the server can execute right now (gap 2: autocomplete).
-    fn on_commands(&self, commands: Vec<String>);
+    fn on_commands(&self, commands: Vec<SlashCommand>);
     /// An open/resume FAILED and nothing was substituted: the server rejected
     /// `session/load` for `session_id` (a stale/archived id), or the core had
     /// no connection configuration to attempt it with. The core binds NO new
@@ -5451,11 +5467,11 @@ impl crate::session::DispatchHost for Core {
             self.inner.listener.on_usage(used, size, cost, currency);
         }
     }
-    fn commands(&self, _key: &str, names: Vec<String>) {
+    fn commands(&self, _key: &str, commands: Vec<SlashCommand>) {
         // Slash commands are a connection-level capability, not chat content:
         // forward them even while a transient session is binding (the old
         // spine behavior).
-        self.inner.listener.on_commands(names);
+        self.inner.listener.on_commands(commands);
     }
     fn permission(&self, key: &str, mut request: PermissionRequest) {
         // The approval record must name its chat and wire: the reader may be
@@ -5912,7 +5928,7 @@ mod tests {
         fn on_active_run(&self, session: String, run: String) {
             self.push(format!("active_run {session} {run}"));
         }
-        fn on_commands(&self, _: Vec<String>) {}
+        fn on_commands(&self, _: Vec<SlashCommand>) {}
         fn on_session_open_failed(&self, _: String, _: String) {}
         fn on_session_opened(&self, session_id: String) {
             self.push(format!("opened {session_id}"));
@@ -6001,7 +6017,7 @@ mod tests {
         fn on_active_run(&self, session_id: String, run_id: String) {
             self.0.on_active_run(session_id, run_id);
         }
-        fn on_commands(&self, commands: Vec<String>) {
+        fn on_commands(&self, commands: Vec<SlashCommand>) {
             self.0.on_commands(commands);
         }
         fn on_session_open_failed(&self, session_id: String, message: String) {

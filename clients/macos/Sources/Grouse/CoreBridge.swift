@@ -102,7 +102,7 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
     var activePermission: PermissionPrompt? { permissionPrompts.first }
     var activeForm: ServerFormPrompt? { formPrompts.first }
 
-    @Published var commands: [String] = []
+    @Published var commands: [SlashCommand] = []
 
     // Dev advisor (Settings → Dev, global like the other clients)
     @Published var advisorEnabled = UserDefaults.standard.bool(forKey: "advisor") {
@@ -1091,7 +1091,7 @@ final class CoreBridge: ObservableObject, @unchecked Sendable {
         configStore.apply(options)
     }
 
-    func handleCommands(_ list: [String]) {
+    func handleCommands(_ list: [SlashCommand]) {
         commands = list
     }
 

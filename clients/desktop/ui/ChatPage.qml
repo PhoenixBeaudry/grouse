@@ -437,8 +437,10 @@ Kirigami.Page {
         const all = Mgr.availableCommands ? Mgr.availableCommands : []
         const out = []
         for (let i = 0; i < all.length && out.length < 6; i++) {
-            const name = String(all[i])
-            if (name.toLowerCase().startsWith(prefix)) out.push(name)
+            const cmd = all[i]
+            const name = String(cmd && cmd.name ? cmd.name : cmd)
+            if (name.toLowerCase().startsWith(prefix))
+                out.push({ name: name, description: String(cmd.description || ""), hint: String(cmd.hint || "") })
         }
         return out
     }
@@ -450,7 +452,8 @@ Kirigami.Page {
         else
             slashPopup.close()
     }
-    function pickSlashCommand(name) {
+    function pickSlashCommand(cmd) {
+        const name = cmd && cmd.name ? String(cmd.name) : String(cmd)
         page.slashIndex = 0
         chatInput.text = "/" + name + " "
         chatInput.cursorPosition = chatInput.text.length
@@ -3651,12 +3654,28 @@ Controls.Label {
                         model: page.slashMatches
                         Controls.Button {
                             width: slashCol.width
-                            height: 28
-
-text: "/" + modelData
-flat: true
-highlighted: index === page.slashIndex
-onClicked: page.pickSlashCommand(modelData)
+                            height: modelData.description.length > 0 ? 46 : 28
+                            flat: true
+                            highlighted: index === page.slashIndex
+                            onClicked: page.pickSlashCommand(modelData)
+                            contentItem: Column {
+                                spacing: 1
+                                width: parent.width
+                                Controls.Label {
+                                    text: "/" + modelData.name
+                                        + (modelData.hint.length > 0 ? " " + modelData.hint : "")
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                }
+                                Controls.Label {
+                                    visible: modelData.description.length > 0
+                                    text: modelData.description
+                                    opacity: 0.65
+                                    font: Kirigami.Theme.smallFont
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                }
+                            }
                         }
                     }
                 }

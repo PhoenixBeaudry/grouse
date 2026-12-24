@@ -53,7 +53,8 @@ macro_rules! record_surface {
 use crate::attachments::{FileEvent, UploadedFile};
 use crate::{
     AdvisorNote, ActiveWork, ConfigChoice, ConfigOption, Item, ItemKind, PermissionOption, PermissionRequest,
-    ProjectSummary, PromptBlock, SessionOwner, SessionSummary, SubagentStep, ToolCall, TranscriptOp,
+    ProjectSummary, PromptBlock, SessionOwner, SessionSummary, SlashCommand, SubagentStep, ToolCall,
+    TranscriptOp,
 };
 
 /// The same for an enum whose variants all carry fields (`{ .. }` matches them).
@@ -353,6 +354,14 @@ pub static LISTENER_EVENTS: &[&str] = &[
 // One advisor note as both clients render it: severity decides the badge, text is the line.
 record_surface!(AdvisorNote, ADVISOR_NOTE_FIELDS, "note": severity, text);
 
+// One slash command as both clients offer it: name, what it does, and the
+// placeholder shown when it takes free text (recipe slash commands rely on it).
+record_surface!(
+    SlashCommand,
+    SLASH_COMMAND_FIELDS,
+    "slash_command": name, description, hint
+);
+
 /// The same callbacks with their parameter types, for the signature check.
 ///
 /// `LISTENER_EVENTS` alone cannot see a changed parameter type: the trait
@@ -378,7 +387,7 @@ pub static LISTENER_SIGNATURES: &[&str] = &[
     "on_roam_sessions(label: String, sessions: Vec<SessionSummary>)",
     "on_peer_new_session(label: String, session_id: String)",
     "on_active_run(session_id: String, run_id: String)",
-    "on_commands(commands: Vec<String>)",
+    "on_commands(commands: Vec<SlashCommand>)",
     "on_session_open_failed(session_id: String, message: String)",
     "on_tasks(tasks: String)",
     "on_thread_ready(label: String, session_id: String)",

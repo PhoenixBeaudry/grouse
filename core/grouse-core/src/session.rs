@@ -40,7 +40,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     ConfigChoice, ConfigOption, PermissionOutcome, PermissionRequest, Prompt, PromptBlock,
-    SessionSummary, ToolCallKind,
+    SessionSummary, SlashCommand, ToolCallKind,
 };
 
 // The session layer is split by concern; these re-exports keep the historical
@@ -259,7 +259,7 @@ mod tests {
             fn turn_lost(&self, _k: &str) {}
             fn config(&self, _k: &str, _o: Vec<ConfigOption>) {}
             fn usage(&self, _k: &str, _u: i64, _s: i64, _c: f64, _cur: String) {}
-            fn commands(&self, _k: &str, _n: Vec<String>) {}
+            fn commands(&self, _k: &str, _n: Vec<crate::SlashCommand>) {}
             fn permission(&self, _k: &str, _r: PermissionRequest) {}
             fn begin_replay(&self, _k: &str, _s: bool) {}
             fn end_replay(&self, _k: &str) {}
@@ -496,7 +496,7 @@ mod tests {
         fn turn_lost(&self, _key: &str) {}
         fn config(&self, _key: &str, _options: Vec<ConfigOption>) {}
         fn usage(&self, _key: &str, _u: i64, _s: i64, _c: f64, _cur: String) {}
-        fn commands(&self, _key: &str, _names: Vec<String>) {}
+        fn commands(&self, _key: &str, _names: Vec<crate::SlashCommand>) {}
         fn permission(&self, _key: &str, _request: PermissionRequest) {}
         fn begin_replay(&self, key: &str, suppress: bool) {
             self.events
@@ -1231,7 +1231,7 @@ mod tests {
         fn on_roam_sessions(&self, _: String, _: Vec<SessionSummary>) {}
         fn on_peer_new_session(&self, _: String, _: String) {}
         fn on_active_run(&self, _: String, _: String) {}
-        fn on_commands(&self, _: Vec<String>) {}
+        fn on_commands(&self, _: Vec<SlashCommand>) {}
         fn on_session_open_failed(&self, _: String, _: String) {}
         fn on_session_opened(&self, session_id: String) {
             self.events

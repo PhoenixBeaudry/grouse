@@ -32,6 +32,7 @@ import uniffi.grouse_core.ConfigOption as CoreConfigOption
 import uniffi.grouse_core.ConnectionStatus
 import uniffi.grouse_core.Core
 import uniffi.grouse_core.CoreListener
+import uniffi.grouse_core.SlashCommand
 import uniffi.grouse_core.NotifyContext
 import uniffi.grouse_core.PushEnvelope
 import uniffi.grouse_core.PushKind
@@ -643,7 +644,7 @@ class ConnectionManager private constructor(context: Context) {
         override fun onActiveRun(sessionId: String, runId: String) {
             main.post { onCoreActiveRun(sessionId, runId) }
         }
-        override fun onCommands(commands: List<String>) {
+        override fun onCommands(commands: List<SlashCommand>) {
             main.post { this@ConnectionManager.commands.value = commands }
         }
         override fun onSessionOpenFailed(sessionId: String, message: String) {
@@ -1163,7 +1164,7 @@ class ConnectionManager private constructor(context: Context) {
         } ?: false
 
     val streamingRowId = mutableStateOf<Long?>(null)
-    val commands = mutableStateOf<List<String>>(emptyList())
+    val commands = mutableStateOf<List<SlashCommand>>(emptyList())
     // Pending server requests, KEYED BY REQUEST ID. A state map (LinkedHashMap-backed) is
     // both the queue and the Compose-observable surface: insertion order is server order,
     // and an answer removes exactly the row it is answering. Two requests from different

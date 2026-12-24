@@ -1120,7 +1120,7 @@ private:
      *  the NEXT form in the queue. */
     void notifyFormQueue();
     void onMessageUsage(const QVariantMap &usage);
-    void onCommands(const QStringList &commands);
+    void onCommands(const QVariantList &commands);
     void onModeChanged(const QString &modeId);
     void onActiveRunChanged(const QString &sessionId, const QString &runId);
     void onUsage(int used, int size, double cost, const QString &currency);

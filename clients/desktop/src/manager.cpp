@@ -1991,9 +1991,18 @@ void Manager::coreOnActiveRun(const QString &sid, const QString &runId)
 }
 void Manager::coreOnCommands(const QString &json)
 {
-    QStringList commands;
-    for (const auto &c : parseArr(json))
-        commands << c.toString();
+    // Each entry is a SlashCommand record: {name, description, hint}. The
+    // description (and the input hint) is what tells a recipe slash command
+    // from a built-in in the composer's autocomplete.
+    QVariantList commands;
+    for (const auto &c : parseArr(json)) {
+        const QJsonObject o = c.toObject();
+        QVariantMap cmd;
+        cmd.insert(QStringLiteral("name"), o.value(QStringLiteral("name")).toString());
+        cmd.insert(QStringLiteral("description"), o.value(QStringLiteral("description")).toString());
+        cmd.insert(QStringLiteral("hint"), o.value(QStringLiteral("hint")).toString());
+        commands << cmd;
+    }
     onCommands(commands);
 }
 
@@ -3387,11 +3396,9 @@ QString Manager::formatUsage(const QVariantMap &usage) const
     return label;
 }
 
-void Manager::onCommands(const QStringList &commands)
+void Manager::onCommands(const QVariantList &commands)
 {
-    m_availableCommands.clear();
-    for (const auto &c : commands)
-        m_availableCommands << c;
+    m_availableCommands = commands;
     emit commandsChanged();
 }
 

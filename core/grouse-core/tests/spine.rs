@@ -895,7 +895,16 @@ fn spine_e2e_active_run_commands_and_recipe_connect() {
         _ => unreachable!(),
     }
     match wait_for(&ev_rx, |ev| matches!(ev, Ev::Commands(..)), "commands") {
-        Ev::Commands(names) => assert_eq!(names, vec!["/compact", "/undo"]),
+        Ev::Commands(commands) => {
+            let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
+            assert_eq!(names, vec!["/compact", "/undo"]);
+            // The full record rides along: description and the optional hint
+            // (what a recipe slash command carries too).
+            assert_eq!(commands[0].description, "compact the conversation");
+            assert_eq!(commands[1].description, "undo the last turn");
+            assert_eq!(commands[0].hint, "");
+            assert_eq!(commands[1].hint, "message to undo");
+        }
         _ => unreachable!(),
     }
 
