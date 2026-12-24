@@ -6,6 +6,13 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Added — slash commands carry their description and input hint (recipe commands)
+
+- **Core (both clients):** `on_commands` now carries a `SlashCommand` record (`name`,
+  `description`, `hint`) filled from ACP's full `AvailableCommand` instead of a bare list of
+  names, so goose built-ins and recipe slash commands show what they do in the composer's
+  autocomplete on both clients. The C ABI slot is unchanged (JSON entries with the extra
+  fields); the desktop parses the objects and Android uses the generated record.
 ### Fixed — the label summarizer follows the chat's own model
 
 - **Core (both clients):** the run-label summarizer's hidden session was minted

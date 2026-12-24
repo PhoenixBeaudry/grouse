@@ -2295,7 +2295,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_corelistener_on_active_run() and 0xFFFF) != 4384) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_corelistener_on_commands() and 0xFFFF) != 70) {
+    if ((lib.uniffi_grouse_core_checksum_method_corelistener_on_commands() and 0xFFFF) != 35769) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_corelistener_on_session_open_failed() and 0xFFFF) != 43841) {
@@ -8640,6 +8640,66 @@ public object FfiConverterTypeSharedFile: FfiConverterRustBuffer<SharedFile> {
 
 
 /**
+ * One slash command a client can offer right now (ACP `AvailableCommand`).
+ *
+ * Carries the description and the input hint, not just a name: recipe slash
+ * commands are otherwise indistinguishable from goose's built-ins in the
+ * composer's autocomplete.
+ */
+data class SlashCommand (
+    /**
+     * Command name as advertised (the composer prepends the `/`).
+     */
+    var `name`: kotlin.String
+    , 
+    /**
+     * Human-readable description, when the server (or a local command) has one.
+     */
+    var `description`: kotlin.String
+    , 
+    /**
+     * Placeholder for free text typed after the command name; empty when the
+     * command takes none.
+     */
+    var `hint`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSlashCommand: FfiConverterRustBuffer<SlashCommand> {
+    override fun read(buf: ByteBuffer): SlashCommand {
+        return SlashCommand(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SlashCommand) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterString.allocationSize(value.`hint`)
+    )
+
+    override fun write(value: SlashCommand, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterString.write(value.`hint`, buf)
+    }
+}
+
+
+
+/**
  * One tool call a SUBAGENT made on behalf of a delegate call.
  *
  * goose does not expose subagent sessions over ACP (`ACP_VISIBLE_SESSION_TYPES`
@@ -10299,7 +10359,7 @@ public interface CoreListener {
     /**
      * Slash commands the server can execute right now (gap 2: autocomplete).
      */
-    fun `onCommands`(`commands`: List<kotlin.String>)
+    fun `onCommands`(`commands`: List<SlashCommand>)
     
     /**
      * An open/resume FAILED and nothing was substituted: the server rejected
@@ -10603,7 +10663,7 @@ internal object uniffiCallbackInterfaceCoreListener {
             val uniffiObj = FfiConverterTypeCoreListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
                 uniffiObj.`onCommands`(
-                    FfiConverterSequenceString.lift(`commands`),
+                    FfiConverterSequenceTypeSlashCommand.lift(`commands`),
                 )
             }
             val writeReturn = { _: Unit -> Unit }
@@ -11690,6 +11750,34 @@ public object FfiConverterSequenceTypeSessionSummary: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSessionSummary.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSlashCommand: FfiConverterRustBuffer<List<SlashCommand>> {
+    override fun read(buf: ByteBuffer): List<SlashCommand> {
+        val len = buf.getInt()
+        return List<SlashCommand>(len) {
+            FfiConverterTypeSlashCommand.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SlashCommand>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSlashCommand.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SlashCommand>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSlashCommand.write(it, buf)
         }
     }
 }

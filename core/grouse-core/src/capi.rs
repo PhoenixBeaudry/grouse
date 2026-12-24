@@ -736,7 +736,7 @@ impl CoreListener for CoreCallbackForwarder {
     fn on_active_run(&self, session_id: String, run_id: String) {
         unsafe { cb_str2(table_fn!(self, on_active_run), self.user_data, &session_id, &run_id) };
     }
-    fn on_commands(&self, commands: Vec<String>) {
+    fn on_commands(&self, commands: Vec<crate::SlashCommand>) {
         let p = c_json(&commands);
         unsafe {
             let table = &*self.table;
@@ -2637,7 +2637,11 @@ mod capi_tests {
                 check: |e, n| expect(e, n, &[Payload::Text("session"),
                     Payload::Text("slot_on_active_run")]) },
             SlotCase { name: "on_commands", fire: |l, _, _| CoreListener::on_commands(
-                l, vec!["slot_on_commands\u{0}tail".into()]),
+                l, vec![crate::SlashCommand {
+                    name: "slot_on_commands\u{0}tail".into(),
+                    description: String::new(),
+                    hint: String::new(),
+                }]),
                 check: |e, n| expect(e, n, &[Payload::Json("slot_on_commands")]) },
             SlotCase { name: "on_export", fire: |l, _, _| GrouseUnstableListener::on_export(
                 l, "slot_on_export\u{0}tail".into()),

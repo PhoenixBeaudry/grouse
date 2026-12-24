@@ -502,7 +502,7 @@ mod tests {
                 .push(format!("active_run {session_id} {run_id}"));
         }
 
-        fn on_commands(&self, _commands: Vec<String>) {}
+        fn on_commands(&self, _commands: Vec<crate::SlashCommand>) {}
         fn on_session_open_failed(&self, _session_id: String, _message: String) {}
         fn on_tasks(&self, _: String) {}
     }
@@ -577,7 +577,7 @@ mod tests {
                     .push(format!("usage {used} {size} {currency}"));
             }
         }
-        fn commands(&self, _key: &str, _names: Vec<String>) {}
+        fn commands(&self, _key: &str, _names: Vec<crate::SlashCommand>) {}
         fn permission(&self, key: &str, request: crate::PermissionRequest) {
             if self.hub.is_displayed(key) {
                 self.recorder

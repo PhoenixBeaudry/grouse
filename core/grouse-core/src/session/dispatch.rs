@@ -31,7 +31,7 @@ pub(crate) trait DispatchHost: Send + Sync {
     /// A config snapshot (only while `key` is displayed).
     fn config(&self, key: &str, options: Vec<ConfigOption>);
     fn usage(&self, key: &str, used: i64, size: i64, cost: f64, currency: String);
-    fn commands(&self, key: &str, names: Vec<String>);
+    fn commands(&self, key: &str, commands: Vec<crate::SlashCommand>);
     /// A permission prompt (only while `key` is displayed).
     fn permission(&self, key: &str, request: PermissionRequest);
     /// A `session/load` replay is beginning for `key`. `suppress` marks a load
@@ -201,9 +201,9 @@ impl DispatchHost for PrefixHost {
             host.usage(key, used, size, cost, currency);
         }
     }
-    fn commands(&self, key: &str, names: Vec<String>) {
+    fn commands(&self, key: &str, commands: Vec<crate::SlashCommand>) {
         if let Some(host) = self.host() {
-            host.commands(key, names);
+            host.commands(key, commands);
         }
     }
     fn permission(&self, key: &str, request: PermissionRequest) {
@@ -576,13 +576,25 @@ pub(crate) fn dispatch(
             host.config(&key, options);
         }
         SessionUpdate::AvailableCommandsUpdate(commands) => {
-            let names = commands
+            // The full record, not just the name: recipe slash commands (and
+            // goose's built-ins) are otherwise indistinguishable in the
+            // composer's autocomplete, and `hint` says whether one takes text.
+            let commands: Vec<crate::SlashCommand> = commands
                 .available_commands
                 .iter()
-                .map(|command| command.name.clone())
+                .map(|command| crate::SlashCommand {
+                    name: command.name.clone(),
+                    description: command.description.clone(),
+                    hint: match &command.input {
+                        Some(agent_client_protocol::schema::v1::AvailableCommandInput::Unstructured(
+                            input,
+                        )) => input.hint.clone(),
+                        _ => String::new(),
+                    },
+                })
                 .collect();
             if !paging {
-                host.commands(&key, names);
+                host.commands(&key, commands);
             }
         }
         _ => {}

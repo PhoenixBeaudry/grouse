@@ -19,7 +19,7 @@ use async_tungstenite::tungstenite::Message as WsMessage;
 use futures::stream::StreamExt;
 use grouse_core::{
     ConfigOption, ConnectionStatus, Core, CoreListener, GrouseUnstable, GrouseUnstableListener,
-    PermissionRequest, ProjectSummary, SessionSummary, TranscriptOp,
+    PermissionRequest, ProjectSummary, SessionSummary, SlashCommand, TranscriptOp,
 };
 pub(crate) use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -45,7 +45,7 @@ pub(crate) enum Ev {
     RoamSessions(String, Vec<SessionSummary>),
     PeerNewSession(String, String),
     ActiveRun(String, String),
-    Commands(Vec<String>),
+    Commands(Vec<SlashCommand>),
     /// An open/resume failed; nothing was substituted (grouse#19).
     OpenFailed(String, String),
     /// `on_replay_progress(session, loaded, total, done)`: the client's loading bar.
@@ -114,7 +114,7 @@ impl CoreListener for RecordingListener {
     fn on_peer_new_session(&self, label: String, session_id: String) {
         let _ = self.tx.send(Ev::PeerNewSession(label, session_id));
     }
-    fn on_commands(&self, commands: Vec<String>) {
+    fn on_commands(&self, commands: Vec<SlashCommand>) {
         let _ = self.tx.send(Ev::Commands(commands));
     }
     fn on_active_run(&self, session_id: String, run_id: String) {
@@ -734,8 +734,9 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
                             "update": {
                                 "sessionUpdate": "available_commands_update",
                                 "availableCommands": [
-                                    { "name": "/compact", "description": "compact" },
-                                    { "name": "/undo", "description": "undo" }
+                                    { "name": "/compact", "description": "compact the conversation" },
+                                    { "name": "/undo", "description": "undo the last turn",
+                                      "input": { "hint": "message to undo" } }
                                 ]
                             }
                         }

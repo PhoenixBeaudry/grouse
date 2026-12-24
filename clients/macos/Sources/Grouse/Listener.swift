@@ -126,7 +126,7 @@ final class Listener: CoreListener, @unchecked Sendable {
         onMain { $0.handleProjects(projects) }
     }
 
-    func onCommands(commands: [String]) {
+    func onCommands(commands: [SlashCommand]) {
         onMain { $0.handleCommands(commands) }
     }
 }

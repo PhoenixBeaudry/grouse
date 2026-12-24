@@ -212,6 +212,9 @@ excluded = 34
 | `listener.on_advisor_report` | yes: ConnectionManager.kt#override fun onAdvisorReport | yes: src/corebridge.cpp#cb_on_advisor_report |
 | `note.severity` | yes: ConnectionManager.kt#data class AdvisorNote | yes: src/manager.cpp#coreOnAdvisorReport |
 | `note.text` | yes: ConnectionManager.kt#data class AdvisorNote | yes: src/manager.cpp#coreOnAdvisorReport |
+| `slash_command.name` | yes: ChatComposer.kt#cmd.name | yes: ui/ChatPage.qml#modelData.name |
+| `slash_command.description` | yes: ChatComposer.kt#cmd.description | yes: ui/ChatPage.qml#modelData.description |
+| `slash_command.hint` | yes: ChatComposer.kt#cmd.hint | yes: ui/ChatPage.qml#modelData.hint |
 | `ui.chat-file-card` | yes: ChatScreen.kt#fun SharedFileRow | yes: ui/FileCard.qml#objectName: "cardName" |
 | `ui.fileInlineImage` | yes: Files.kt#fun isInlineImage | yes: ui/ImageCard.qml#objectName: "cardImage" |
 | `ui.chat-attachment-card` | yes: Files.kt#AttachmentCard | yes: ui/AttachmentCard.qml#objectName: "cardName" |

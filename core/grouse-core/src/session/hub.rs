@@ -224,7 +224,7 @@ impl crate::CoreListener for NullListener {
     fn on_roam_sessions(&self, _: String, _: Vec<crate::SessionSummary>) {}
     fn on_peer_new_session(&self, _: String, _: String) {}
     fn on_active_run(&self, _: String, _: String) {}
-    fn on_commands(&self, _: Vec<String>) {}
+    fn on_commands(&self, _: Vec<SlashCommand>) {}
     fn on_session_open_failed(&self, _: String, _: String) {}
     fn on_tasks(&self, _: String) {}
     fn on_thread_ready(&self, _: String, _: String) {}
@@ -350,7 +350,7 @@ impl crate::CoreListener for SessionGate {
     fn on_active_run(&self, session_id: String, run_id: String) {
         self.inner.on_active_run(session_id, run_id);
     }
-    fn on_commands(&self, commands: Vec<String>) {
+    fn on_commands(&self, commands: Vec<SlashCommand>) {
         self.inner.on_commands(commands);
     }
     fn on_session_open_failed(&self, session_id: String, message: String) {

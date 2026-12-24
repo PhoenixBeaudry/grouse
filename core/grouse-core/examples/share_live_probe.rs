@@ -40,7 +40,7 @@ impl CoreListener for L {
     fn on_roam_sessions(&self, _: String, _: Vec<grouse_core::SessionSummary>) {}
     fn on_peer_new_session(&self, _: String, _: String) {}
     fn on_active_run(&self, _: String, _: String) {}
-    fn on_commands(&self, _: Vec<String>) {}
+    fn on_commands(&self, _: Vec<grouse_core::SlashCommand>) {}
     fn on_session_open_failed(&self, _: String, _: String) {}
     fn on_tasks(&self, _: String) {}
     fn on_session_touched(&self, _: String, _: String, _: String) {}
