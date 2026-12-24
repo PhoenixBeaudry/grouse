@@ -359,6 +359,11 @@ Kirigami.Page {
         parent: Overlay.overlay
     }
 
+    PresetsDialog {
+        id: presetsDialog
+        parent: Overlay.overlay
+    }
+
     ModelPickerDialog {
         id: modelPicker
         parent: Overlay.overlay
@@ -3574,6 +3579,14 @@ Keys.onPressed: (event) => {
                         onClicked: modelPicker.open()
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Provider, model and thinking effort for this chat")
+                    }
+                    Controls.Button {
+                        id: presetsButton
+                        text: qsTr("Presets")
+                        icon.name: "bookmarks"
+                        onClicked: presetsDialog.open()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Start a recipe preset from the composer")
                     }
                     Item { Layout.fillWidth: true }
 

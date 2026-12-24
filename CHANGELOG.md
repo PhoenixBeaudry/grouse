@@ -29,6 +29,12 @@ All notable changes to Grouse are recorded here. The format is based on
   for images, name/kind/size for everything, Fetch for shared files.
 - **Android:** Artifacts entry in the chat actions sheet opens a dialog listing a chat's
   files and images, with Fetch for shared files (image previews are desktop-only for now).
+### Added — composer presets: saved recipes as one-tap starts
+
+- **Desktop + Android:** a `Presets` control in the composer lists the server's saved goose
+  recipes (title + description) and starts one with `runRecipe` — the composer-side entry
+  point for recipe-backed presets such as a Deep Research recipe (prompt, tools and model
+  live in the recipe on the server).
 ### Fixed — the label summarizer follows the chat's own model
 
 - **Core (both clients):** the run-label summarizer's hidden session was minted
