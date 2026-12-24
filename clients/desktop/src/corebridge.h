@@ -151,6 +151,7 @@ public:
         char *(*grouse_session_owner)(void *h, const char *session_id);
         /// Every known session (main + roam peers) as a JSON `SessionSummary` array.
         char *(*grouse_all_sessions)(void *h);
+        char *(*grouse_artifacts)(void *h, const char *session_id);
         char *(*grouse_transcript)(void *h);
         // rich item model (docs/TRANSCRIPT_MODEL.md)
         char *(*grouse_transcript_rich)(void *h);

@@ -2426,6 +2426,33 @@ void Manager::fetchFile(const QString &sessionId, const QString &path,
 {
     m_transcript.fetchFile(sessionId, path, name, mime, sha256);
 }
+QVariantList Manager::artifacts()
+{
+    QVariantList out;
+    if (!m_bridge || !m_bridge->isAvailable() || m_currentSessionId.isEmpty())
+        return out;
+    const CoreBridge::AimsApi api = m_bridge->api();
+    if (!api.grouse_artifacts)
+        return out;
+    const QByteArray sid = m_currentSessionId.toUtf8();
+    const QString json = m_bridge->takeString(
+        api.grouse_artifacts(m_bridge->handle(), sid.constData()));
+    for (const auto &v : parseArr(json)) {
+        const QJsonObject o = v.toObject();
+        QVariantMap a;
+        a.insert(QStringLiteral("name"), o.value(QStringLiteral("name")).toString());
+        a.insert(QStringLiteral("mime"), o.value(QStringLiteral("mime")).toString());
+        a.insert(QStringLiteral("bytes"), o.value(QStringLiteral("bytes")).toDouble());
+        a.insert(QStringLiteral("kind"), o.value(QStringLiteral("kind")).toString());
+        a.insert(QStringLiteral("path"), o.value(QStringLiteral("path")).toString());
+        a.insert(QStringLiteral("sha256"), o.value(QStringLiteral("sha256")).toString());
+        a.insert(QStringLiteral("preview"), o.value(QStringLiteral("preview")).toString());
+        a.insert(QStringLiteral("item_id"), o.value(QStringLiteral("item_id")).toString());
+        a.insert(QStringLiteral("seq"), o.value(QStringLiteral("seq")).toInt());
+        out << a;
+    }
+    return out;
+}
 void Manager::newIssue(const QString &text)
 {
     const QString t = text.trimmed();

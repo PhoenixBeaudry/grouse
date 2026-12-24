@@ -20,6 +20,15 @@ All notable changes to Grouse are recorded here. The format is based on
   tools were web searches/fetches. The new Grouse-local `/advisor` slash command (merged into
   the slash-command offer while the advisor switch is on, intercepted in the core so it never
   reaches goose) reviews the last completed turn on demand, bypassing the gate.
+### Added — artifacts shelf: every file and image in a chat, one list
+
+- **Core (both clients):** new `Artifact` record and `Core::artifacts(session_id)`, derived
+  from the transcript's `Item.files` and `Item.images` (deduped by digest), exposed over
+  uniffi and as the C ABI symbol `grouse_artifacts` (ABI bumped to 32).
+- **Desktop:** a `Files` button in the chat header opens `ArtifactsDialog.qml` — thumbnails
+  for images, name/kind/size for everything, Fetch for shared files.
+- **Android:** Artifacts entry in the chat actions sheet opens a dialog listing a chat's
+  files and images, with Fetch for shared files (image previews are desktop-only for now).
 ### Fixed — the label summarizer follows the chat's own model
 
 - **Core (both clients):** the run-label summarizer's hidden session was minted

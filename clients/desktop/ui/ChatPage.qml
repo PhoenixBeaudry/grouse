@@ -354,6 +354,11 @@ Kirigami.Page {
         }
     }
 
+    ArtifactsDialog {
+        id: artifactsDialog
+        parent: Overlay.overlay
+    }
+
     ModelPickerDialog {
         id: modelPicker
         parent: Overlay.overlay
@@ -1310,6 +1315,16 @@ Kirigami.Page {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Configure tools for this chat")
                     onClicked: page.toggleToolsPanel()
+                }
+
+                Controls.Button {
+                    id: artifactsPill
+                    visible: Mgr.wireUpForCurrentChat
+                    text: qsTr("Files")
+                    icon.name: "folder"
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Files and images in this chat")
+                    onClicked: artifactsDialog.open()
                 }
             }
         }

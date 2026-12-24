@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import uniffi.grouse_core.ActiveWork
+import uniffi.grouse_core.Artifact
 import uniffi.grouse_core.TimelineRow
 import uniffi.grouse_core.ConfigOption as CoreConfigOption
 import uniffi.grouse_core.ConnectionStatus
@@ -1987,6 +1988,10 @@ class ConnectionManager private constructor(context: Context) {
     /** Serialize a session server-side; the reply lands in [exportData] and the UI opens the
      *  Android share sheet with it. */
     fun exportSession(sessionId: String) { io { unstable.exportSession(sessionId) } }
+
+    /** A chat's artifacts shelf (gh#123): files and images carried by its transcript. */
+    fun artifacts(sessionId: String): List<Artifact> =
+        runCatching { core.artifacts(sessionId) }.getOrDefault(emptyList())
 
     /** Publish this device's UnifiedPush endpoint into the server's config (GROUSE_PUSH_ENDPOINT),
      *  so the server's senders always POST to the current token. Best-effort. */

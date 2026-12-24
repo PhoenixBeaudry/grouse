@@ -647,6 +647,35 @@ internal fun SessionActionsDialog(
                 dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
             )
         }
+        "artifacts" -> {
+            val items = remember(s.sessionId) { cm.artifacts(s.sessionId) }
+            AlertDialog(
+                onDismissRequest = onDone,
+                title = { Text("Artifacts") },
+                text = {
+                    if (items.isEmpty()) Text("No files or images in this chat yet.")
+                    else Column(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                        LazyColumn(Modifier.fillMaxWidth()) {
+                            items(items, key = { it.itemId + it.name + it.seq }) { art ->
+                                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    Text(art.name, style = MaterialTheme.typography.bodyMedium)
+                                    Text("${art.kind} · ${art.mime} · ${art.bytes} bytes",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.outline)
+                                    if (art.kind == "file" && art.path.isNotBlank()) {
+                                        TextButton(onClick = {
+                                            cm.fetchFile(AttachedFile(art.name, art.mime, art.bytes.toLong(),
+                                                art.path, art.sha256))
+                                        }) { Text("Fetch") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = onDone) { Text("Close") } },
+            )
+        }
         "archive" -> AlertDialog(
             onDismissRequest = onDone,
             title = { Text(stringResource(R.string.archive_chat_question)) },
@@ -744,6 +773,7 @@ private fun SessionActionsSheet(
                     cm.unarchiveSession(s.sessionId)
                     onDone()
                 }
+                SheetAction(Icons.Filled.Folder, "Artifacts") { onPick("artifacts") }
                 SheetAction(Icons.Filled.Archive, stringResource(R.string.archive_chat_menu)) { onPick("archive") }
                 // A rule, not just red text: the destructive row sits apart so a thumb aiming at
                 // Archive one row up cannot land on Delete.

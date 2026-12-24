@@ -153,7 +153,11 @@ use crate::{
 /// argument. `GrouseUnstableListener::on_elicitation` gained the same parameter.
 /// COORDINATOR: bump `kExpectedAbiVersion` in `clients/desktop/src/corebridge.cpp`
 /// to 31 with the 4-string callback.
-pub const GROUSE_ABI_VERSION: u32 = 31;
+/// 32: `grouse_artifacts` — a session's artifacts shelf (files and images in
+/// its transcript) as a JSON array of `Artifact` objects (gh#123). No listener
+/// slot changed; a desktop built for 32 calls the symbol unconditionally, so
+/// an older `.so` must be refused at load.
+pub const GROUSE_ABI_VERSION: u32 = 32;
 
 /// The C ABI version this library implements (see [`GROUSE_ABI_VERSION`]).
 #[no_mangle]
@@ -1617,6 +1621,17 @@ pub extern "C" fn grouse_transcript(h: *mut c_void) -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn grouse_transcript_rich(h: *mut c_void) -> *mut c_char {
     catch_unwind(AssertUnwindSafe(|| c_json(&handle(h).core.rich_transcript())))
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// A session's artifacts shelf (`Vec<Artifact>` as JSON): files and images in
+/// its transcript, in transcript order (gh#123).
+#[no_mangle]
+pub extern "C" fn grouse_artifacts(h: *mut c_void, session_id: *const c_char) -> *mut c_char {
+    let Some(sid) = (unsafe { c_param(session_id) }).map(str::to_owned) else {
+        return std::ptr::null_mut();
+    };
+    catch_unwind(AssertUnwindSafe(|| c_json(&handle(h).core.artifacts(sid))))
         .unwrap_or(std::ptr::null_mut())
 }
 
