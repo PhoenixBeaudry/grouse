@@ -369,8 +369,12 @@ distrobox enter kde-build -- bash -lc 'cd build && ctest --output-on-failure'
   after setting args (`projectDialog.openFor(id, name)`); no
   `Component.createObject` anywhere. `PermissionDialog` has
   `closePolicy: NoAutoClose`, but `onClosed` still answers deny (Escape = deny).
-- `ChartBubble.qml` renders Chart.js-style JSON specs on native Canvas 2D (no web
-  engine); Canvas has no implicitHeight, so the delegate precomputes `chartH`.
+- `ChartBubble.qml` renders the core's chart spec on native Canvas 2D (no web
+  engine). `parseSpec` accepts both goose's flat ChartData (`{type, datasets,
+  labels?, title?}` — what `autovisualiser__show_chart` produces) and a nested
+  Chart.js config (`{type, data: {labels, datasets}}`), normalising to one shape; a
+  spec with no datasets is not a chart. Canvas has no implicitHeight, so the delegate
+  precomputes `chartH` (title from either shape).
 
 ## Important Files
 

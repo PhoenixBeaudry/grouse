@@ -30,6 +30,12 @@ class ChartHtmlTest {
     @Test
     fun chartHtml_embeds_plain_spec() {
         val out = chartHtml("plain")
-        assertTrue("spec not embedded: $out", out.contains("const spec = \"plain\";"))
+        assertTrue("spec not embedded: $out", out.contains("const raw = \"plain\";"))
+        // gh#134: the embedded spec is a JSON STRING literal; reading spec.type off it
+        // was always undefined (empty canvas). The template must JSON.parse it back,
+        // and show the error where it can be seen when the spec is not a chart.
+        assertTrue("spec is never parsed: $out", out.contains("JSON.parse(raw)"))
+        assertTrue(out.contains("datasets.length === 0"))
+        assertTrue(out.contains("chartError(e)"))
     }
 }
