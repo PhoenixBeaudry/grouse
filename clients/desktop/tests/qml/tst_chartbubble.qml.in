@@ -62,11 +62,11 @@ TestCase {
 
     function test_chartTitle() {
         const withTitle = makeChart(
-            '{"type":"bar","data":{"datasets":[]},"options":{"title":{"text":"Spec title"}}}',
+            '{"type":"bar","data":{"datasets":[{"data":[1]}]},"options":{"title":{"text":"Spec title"}}}',
             'Fallback')
         compare(withTitle.chartTitle(withTitle.parseSpec()), 'Spec title')
 
-        const withoutTitle = makeChart('{"type":"bar","data":{"datasets":[]}}', 'Fallback')
+        const withoutTitle = makeChart('{"type":"bar","data":{"datasets":[{"data":[1]}]}}', 'Fallback')
         compare(withoutTitle.chartTitle(withoutTitle.parseSpec()), 'Fallback')
         withoutTitle.destroy()
         withTitle.destroy()
@@ -78,6 +78,44 @@ TestCase {
         const s = c.parseSpec()
         compare(c.datasets(s).length, 1)
         compare(c.labels(s).length, 2)
+        c.destroy()
+    }
+
+    // gh#134: what goose's autovisualiser__show_chart actually produces and
+    // the core hands over — FLAT ChartData ({type, datasets, labels?, title?}),
+    // no nested `data` wrapper. The old parseSpec required s.data and showed
+    // "Chart data unavailable" for every real chart.
+    function test_flat_chart_data_spec() {
+        const c = makeChart(JSON.stringify({
+            type: "scatter",
+            title: "Opus equivalence vs best decode",
+            subtitle: "best decode",
+            xAxisLabel: "AA composite score",
+            yAxisLabel: "tokens/s",
+            datasets: [{ label: "Opus 4.8", data: [{ x: 41.8, y: 54.6 }], backgroundColor: "#2f6f4f" }]
+        }), 'Fallback')
+        const s = c.parseSpec()
+        verify(s !== null, "a flat ChartData spec must parse")
+        compare(s.type, "scatter")
+        compare(c.datasets(s).length, 1)
+        compare(c.datasets(s)[0].label, "Opus 4.8")
+        compare(c.chartTitle(s), "Opus equivalence vs best decode")
+        compare(c.labels(s).length, 0)
+
+        // Flat bar chart with top-level labels.
+        c.chartSpec = '{"type":"bar","labels":["a","b"],"datasets":[{"label":"S","data":[1,2]}]}'
+        const bar = c.parseSpec()
+        verify(bar !== null)
+        compare(c.labels(bar).length, 2)
+        compare(c.datasets(bar)[0].data[1], 2)
+
+        // A spec with no datasets is not a chart (draws nothing) -> null.
+        c.chartSpec = '{"type":"scatter"}'
+        compare(c.parseSpec(), null)
+        c.chartSpec = '{"type":"scatter","datasets":[]}'
+        compare(c.parseSpec(), null)
+        c.chartSpec = '[{"x":1,"y":2}]'
+        compare(c.parseSpec(), null)
         c.destroy()
     }
 }

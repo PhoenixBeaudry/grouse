@@ -1805,7 +1805,9 @@ Kirigami.Page {
                             var spec = null
                             try { spec = JSON.parse(mdel.messageChartData) } catch (e) { return 140 }
                             var base = (spec.type === "pie" || spec.type === "doughnut") ? 240 : 220
-                            if (spec.options && spec.options.title && spec.options.title.text) base += 26
+                            // goose's flat ChartData carries `title`; a Chart.js config
+                            // carries it under options.title.text.
+                            if (spec.title || (spec.options && spec.options.title && spec.options.title.text)) base += 26
                             return base
                         })()
 

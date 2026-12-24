@@ -403,27 +403,52 @@ private val CHART_TEMPLATE = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
 <script src="chart.min.js"></script>
-<style>html,body{margin:0;padding:0;background:transparent}.wrap{position:relative;height:224px}</style></head>
-<body><div class="wrap"><canvas id="c"></canvas></div><script>
+<style>html,body{margin:0;padding:0;background:transparent}.wrap{position:relative;height:224px}#err{color:#c0392b;font:12px sans-serif;white-space:pre-wrap;padding:8px}</style></head>
+<body><div class="wrap" id="wrap"><canvas id="c"></canvas></div><script>
+function chartError(e) {
+  // The exception text comes from a server-controlled spec. textContent is data, not
+  // markup: the old HTML sink here was exploitable with JS on and a file:// origin.
+  var wrap = document.getElementById('wrap');
+  if (wrap) wrap.style.display = 'none';
+  var pre = document.createElement('pre');
+  pre.id = 'err';
+  pre.textContent = 'chart error: ' + String(e && e.message ? e.message : e);
+  document.body.appendChild(pre);
+}
 try {
-  const spec = __SPEC__;
+  // chartHtml embeds the spec as a JSON string (JSONObject.quote, `<` neutralised) so
+  // no data can close this script block. It has to be PARSED back: reading spec.type
+  // off the string was always undefined, so every chart drew an empty canvas (gh#134).
+  const raw = __SPEC__;
+  const spec = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('invalid chart spec');
+  // goose's flat ChartData puts labels/datasets beside type; a Chart.js config nests
+  // them under data. Accept both.
+  const inner = (spec.data && typeof spec.data === 'object' && !Array.isArray(spec.data)) ? spec.data : spec;
+  const labels = Array.isArray(inner.labels) ? inner.labels : (Array.isArray(spec.labels) ? spec.labels : []);
+  const datasets = Array.isArray(inner.datasets) ? inner.datasets : (Array.isArray(spec.datasets) ? spec.datasets : []);
+  if (datasets.length === 0) throw new Error('the chart has no datasets');
+  const title = spec.title || '';
+  const subtitle = spec.subtitle || '';
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   Chart.defaults.color = dark ? '#e2e2e2' : '#303030';
   Chart.defaults.borderColor = dark ? '#404040' : '#e2e2e2';
+  const isPie = (spec.type === 'pie' || spec.type === 'doughnut');
   new Chart(document.getElementById('c'), {
     type: spec.type || 'bar',
-    data: { labels: spec.labels || [], datasets: spec.datasets || [] },
+    data: { labels: labels, datasets: datasets },
     options: { responsive: true, maintainAspectRatio: false,
-      plugins: { title: { display: !!spec.title, text: spec.title || '' },
-                 legend: { display: (spec.datasets||[]).length > 1 } } }
+      plugins: { title: { display: !!title, text: title },
+                 subtitle: { display: !!subtitle, text: subtitle },
+                 legend: { display: datasets.length > 1 } },
+      scales: isPie ? undefined : {
+        x: { title: { display: !!spec.xAxisLabel, text: spec.xAxisLabel || '' } },
+        y: { title: { display: !!spec.yAxisLabel, text: spec.yAxisLabel || '' } }
+      }
+    }
   });
 } catch(e) {
-  // The exception text comes from a server-controlled spec. textContent is data, not
-  // markup: the old HTML sink here was exploitable with JS on and a file:// origin.
-  const pre = document.createElement('pre');
-  pre.style.color = '#c0392b';
-  pre.textContent = 'chart error: ' + String(e && e.message ? e.message : e);
-  document.body.appendChild(pre);
+  chartError(e);
 }
 </script></body></html>
 """.trimIndent()

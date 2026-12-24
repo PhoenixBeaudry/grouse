@@ -115,26 +115,91 @@ pub(crate) fn tool_call_kind(tc: &ToolCall) -> (ToolCallKind, String) {
             input: compact_json(&raw_input),
         }
     } else {
-        // Legacy chart fallback (server too old to send mcpApp meta).
+        // Legacy chart fallback (the call carries no mcpApp meta — either an older
+        // server, or the initial call before the tool result names its ui://).
         let tool_name = goose
             .pointer("/toolCall/toolName")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let chart_data = raw_input
-            .get("data")
-            .map(|data| match data {
-                Value::Object(_) => compact_json(data),
-                Value::String(s) => s.clone(),
-                _ => String::new(),
-            })
-            .unwrap_or_default();
-        if tool_name == "autovisualiser__show_chart" && !chart_data.is_empty() {
-            ToolCallKind::Chart { spec: chart_data }
-        } else {
-            ToolCallKind::Plain
+        match (tool_name, chart_spec(&raw_input)) {
+            ("autovisualiser__show_chart", Some(spec)) => ToolCallKind::Chart { spec },
+            _ => ToolCallKind::Plain,
         }
     };
     (kind, detail)
+}
+
+/// Normalise an `autovisualiser__show_chart` call into the ONE chart spec both
+/// clients render, or `None` when the call is not a well-formed chart.
+///
+/// goose's chart tool takes `data: ChartData` — a FLAT object:
+/// `{ type, datasets: [{ label, data, … }], labels?, title?, subtitle?,
+/// xAxisLabel?, yAxisLabel? }`. A Chart.js config (`{ type, data: { labels,
+/// datasets } }`, with `options.title.text`) is also accepted and flattened to
+/// the same shape, and a JSON-encoded string `data` is parsed.
+///
+/// A call the TOOL REJECTED must not become a chart card: the model sometimes
+/// puts a stray top-level `data` beside a malformed payload (measured
+/// 2026-12-24 on DualSparks.com: `{type, datasets, data: [{x,y}]}` and
+/// `{type, datasets, data: {models:[1,2]}}` both failed the server's schema,
+/// yet the old fallback took the stray `data` as the spec and drew an empty
+/// chart). Validate first — `type` must be a known chart type and `datasets`
+/// a non-empty array of datasets with a `data` array — else `None`, and the
+/// row stays a plain tool call so the server's error text is what shows.
+pub(crate) fn chart_spec(raw_input: &Value) -> Option<String> {
+    fn json_or_string(v: &Value) -> Option<Value> {
+        match v {
+            Value::String(text) => serde_json::from_str::<Value>(text).ok(),
+            other if other.is_object() => Some(other.clone()),
+            _ => None,
+        }
+    }
+    let data = json_or_string(raw_input.get("data")?)?;
+    let obj = data.as_object()?;
+    // A Chart.js-style config nests labels/datasets under `data`; goose's flat
+    // ChartData keeps them beside `type`.
+    let inner = obj.get("data").and_then(Value::as_object);
+    let pick = |key: &str| inner.and_then(|m| m.get(key)).or_else(|| obj.get(key));
+    let kind = obj
+        .get("type")
+        .and_then(Value::as_str)
+        .or_else(|| inner.and_then(|m| m.get("type")).and_then(Value::as_str))?;
+    if !matches!(kind, "line" | "scatter" | "bar" | "pie" | "doughnut" | "radar") {
+        return None;
+    }
+    let datasets = pick("datasets")?.as_array()?.clone();
+    if datasets.is_empty() {
+        return None;
+    }
+    let shaped = datasets.iter().all(|set| {
+        set.as_object()
+            .is_some_and(|o| o.get("data").is_some_and(Value::is_array))
+    });
+    if !shaped {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("type".to_string(), Value::String(kind.to_string()));
+    out.insert("datasets".to_string(), Value::Array(datasets));
+    if let Some(labels) = pick("labels").filter(|l| l.is_array()) {
+        out.insert("labels".to_string(), labels.clone());
+    }
+    for key in ["title", "subtitle", "xAxisLabel", "yAxisLabel"] {
+        if let Some(value) = obj.get(key).filter(|v| v.is_string()) {
+            out.insert(key.to_string(), value.clone());
+        }
+    }
+    if !out.contains_key("title") {
+        if let Some(text) = data
+            .pointer("/options/plugins/title/text")
+            .filter(|v| v.is_string())
+        {
+            out.insert("title".to_string(), text.clone());
+        } else if let Some(text) = data.pointer("/options/title/text").filter(|v| v.is_string()) {
+            out.insert("title".to_string(), text.clone());
+        }
+    }
+    Some(Value::Object(out).to_string())
 }
 
 /// The MCP-App identity a `tool_call_update` hydrates, if any. goose only
@@ -655,5 +720,109 @@ mod tests {
         })));
         assert_eq!(detail, "ssh -v host");
         assert!(matches!(tool_call_kind(&call(json!({"command": "ls"}))).0, ToolCallKind::Plain));
+    }
+
+    fn chart_call(raw_input: Value) -> ToolCall {
+        let mut meta = agent_client_protocol::schema::v1::Meta::new();
+        meta.insert(
+            "goose".to_string(),
+            json!({ "toolCall": { "toolName": "autovisualiser__show_chart" } }),
+        );
+        call(raw_input).meta(meta)
+    }
+
+    #[test]
+    fn show_chart_takes_the_flat_chart_data_spec() {
+        // The shape goose's autovisualiser actually takes (measured 2026-12-24):
+        // `{data: {type, datasets, labels?, title?, …}}`. Normalised to the flat
+        // ChartData both clients render; no nested `data` wrapper is kept.
+        let (kind, _) = tool_call_kind(&chart_call(json!({
+            "data": {
+                "type": "scatter",
+                "title": "Opus equivalence",
+                "subtitle": "best decode",
+                "xAxisLabel": "AA composite",
+                "yAxisLabel": "tokens/s",
+                "datasets": [
+                    { "label": "Opus 4.8", "data": [{ "x": 41.8, "y": 54.6 }] }
+                ]
+            }
+        })));
+        let ToolCallKind::Chart { spec } = kind else { panic!("expected a Chart, got {kind:?}") };
+        let spec: Value = serde_json::from_str(&spec).unwrap();
+        assert_eq!(spec["type"], "scatter");
+        assert_eq!(spec["title"], "Opus equivalence");
+        assert_eq!(spec["subtitle"], "best decode");
+        assert_eq!(spec["xAxisLabel"], "AA composite");
+        assert_eq!(spec["datasets"][0]["label"], "Opus 4.8");
+        assert!(spec.get("data").is_none(), "flat spec, no Chart.js wrapper: {spec}");
+    }
+
+    #[test]
+    fn show_chart_flattens_a_chartjs_config_and_a_string_data() {
+        // A nested Chart.js config ({type, data:{labels, datasets}}, options title).
+        let nested = tool_call_kind(&chart_call(json!({
+            "data": {
+                "type": "bar",
+                "data": { "labels": ["a", "b"], "datasets": [{ "label": "S", "data": [1, 2] }] },
+                "options": { "plugins": { "title": { "text": "Nested title" } } }
+            }
+        })));
+        let ToolCallKind::Chart { spec } = nested.0 else { panic!("expected a Chart, got {nested:?}") };
+        let spec: Value = serde_json::from_str(&spec).unwrap();
+        assert_eq!(spec["type"], "bar");
+        assert_eq!(spec["title"], "Nested title");
+        assert_eq!(spec["datasets"][0]["data"][1], 2);
+        assert_eq!(spec["labels"][0], "a");
+        assert!(spec.get("data").is_none());
+
+        // The model also sometimes JSON-encodes `data` as a string.
+        let encoded = serde_json::to_string(&json!({
+            "type": "line",
+            "labels": ["x"],
+            "datasets": [{ "label": "S", "data": [3] }]
+        }))
+        .unwrap();
+        let from_string = tool_call_kind(&chart_call(json!({ "data": encoded })));
+        assert!(matches!(from_string.0, ToolCallKind::Chart { .. }));
+    }
+
+    #[test]
+    fn a_rejected_show_chart_call_stays_a_plain_tool_call() {
+        // The two malformed shapes the model sent before it found the `data`
+        // wrapper (2026-12-24): the server rejected both, but the old fallback
+        // took the stray top-level `data` as the spec and drew blank cards.
+        let arr = tool_call_kind(&chart_call(json!({
+            "type": "scatter",
+            "data": [{ "x": 1, "y": 2 }],
+            "datasets": [{ "label": "Models", "data": [1, 2] }]
+        })));
+        assert!(matches!(arr.0, ToolCallKind::Plain), "stray array data: {arr:?}");
+        let map = tool_call_kind(&chart_call(json!({
+            "type": "scatter",
+            "data": { "models": [1, 2] },
+            "datasets": [{ "label": "Models", "data": [1, 2] }]
+        })));
+        assert!(matches!(map.0, ToolCallKind::Plain), "stray map data: {map:?}");
+        // No `data` key at all (the first rejected attempts).
+        let missing = tool_call_kind(&chart_call(json!({
+            "type": "scatter",
+            "datasets": [{ "label": "Models", "data": [1, 2] }]
+        })));
+        assert!(matches!(missing.0, ToolCallKind::Plain), "missing data: {missing:?}");
+        // An empty datasets array or a dataset without a `data` array is not a chart.
+        let empty = tool_call_kind(&chart_call(json!({ "data": { "type": "bar", "datasets": [] } })));
+        assert!(matches!(empty.0, ToolCallKind::Plain), "empty datasets: {empty:?}");
+        let no_data = tool_call_kind(&chart_call(json!({
+            "data": { "type": "bar", "datasets": [{ "label": "S" }] }
+        })));
+        assert!(matches!(no_data.0, ToolCallKind::Plain), "dataset without data: {no_data:?}");
+        let unknown_type = tool_call_kind(&chart_call(json!({
+            "data": { "type": "histogram", "datasets": [{ "label": "S", "data": [1] }] }
+        })));
+        assert!(matches!(unknown_type.0, ToolCallKind::Plain), "unknown type: {unknown_type:?}");
+        // A non-chart tool with a `data` argument is never a chart.
+        let other_tool: ToolCall = call(json!({ "data": { "type": "bar", "datasets": [{ "label": "S", "data": [1] }] } }));
+        assert!(matches!(tool_call_kind(&other_tool).0, ToolCallKind::Plain));
     }
 }

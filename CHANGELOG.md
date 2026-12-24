@@ -6,6 +6,28 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [0.4] - 2026-12-24
 
+### Fixed — chart cards render again on Android and desktop (gh#134)
+
+- **Core (both clients):** autovisualiser chart calls now go through one validating
+  normaliser (`session::translate::chart_spec`). The autovisualiser takes `data` as flat
+  ChartData (`{type, datasets, labels?, title?, subtitle?, xAxisLabel?, yAxisLabel?}`) — what
+  the model actually sends, the core passes it on as-is (a Chart.js config or JSON-encoded
+  `data` is accepted and flattened too). A call the server REJECTED no longer becomes a
+  chart card: the model's malformed attempts carried a stray top-level `data` beside an
+  invalid payload, and the old fallback took that as the spec and drew an empty chart; an
+  invalid/missing `datasets` now leaves the row a plain tool call so the server's error text
+  shows.
+- **Android:** the chart WebView embedded the spec as a JSON *string* (`JSONObject.quote`)
+  and then read `spec.type` / `spec.datasets` off the string — always `undefined`, so every
+  chart drew an empty canvas. The template now `JSON.parse`s it, accepts both the flat and
+  nested shapes, uses the title/subtitle/axis labels, and shows any failure INSIDE the card
+  (the error `<pre>` used to be appended below the 224 px wrap inside a fixed 240 dp
+  WebView, i.e. invisible — which is what the blank cards were).
+- **Desktop:** `ChartBubble.qml` required a nested Chart.js config (`s.type && s.data`) and
+  showed "Chart data unavailable" for goose's flat ChartData. `parseSpec` now normalises
+  both shapes, reads the flat `title`, and rejects a dataset-less spec; scatter points
+  accept `[x, y]` pairs too. `ChartPage`'s chart height accounts for the flat title.
+
 ### Added — the macOS (SwiftUI) client joins the release
 
 - **macOS:** 0.4 is the first release that includes the SwiftUI Mac app. It carries this

@@ -17,11 +17,39 @@ Item {
 
     // The host delegate computes the row height (chartBubbleH()) from the spec; this
     // component just paints whatever space it is given.
+    //
+    // Two shapes reach this bubble (gh#134):
+    //  - goose's flat ChartData: { type, datasets, labels?, title?, subtitle?,
+    //    xAxisLabel?, yAxisLabel? } — what autovisualiser__show_chart takes and
+    //    the core hands over;
+    //  - a Chart.js config: { type, data: { labels, datasets }, options: { … } }
+    //    (older/hand-written items).
+    // Both are normalised to the one internal shape the draw functions expect:
+    // { type, title, data: { labels, datasets }, options? }. A spec with no
+    // datasets is NOT a chart (drawing nothing read as a broken card); it
+    // returns null so the bubble says so instead.
     function parseSpec() {
         if (root.chartSpec.length === 0) return null
         try {
-            const s = JSON.parse(root.chartSpec)
-            if (s && s.type && s.data) return s
+            const raw = JSON.parse(root.chartSpec)
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+            const inner = (raw.data && typeof raw.data === "object" && !Array.isArray(raw.data))
+                          ? raw.data : null
+            const ds = Array.isArray(raw.datasets) ? raw.datasets
+                     : (inner && Array.isArray(inner.datasets) ? inner.datasets : null)
+            if (!raw.type || !ds || ds.length === 0) return null
+            const labels = Array.isArray(raw.labels) ? raw.labels
+                         : (inner && Array.isArray(inner.labels) ? inner.labels : [])
+            const out = {
+                type: raw.type,
+                title: raw.title || "",
+                subtitle: raw.subtitle || "",
+                xAxisLabel: raw.xAxisLabel || "",
+                yAxisLabel: raw.yAxisLabel || "",
+                data: { labels: labels, datasets: ds },
+            }
+            if (raw.options) out.options = raw.options
+            return out
         } catch (e) { }
         return null
     }
@@ -69,7 +97,8 @@ Item {
     }
 
     function chartTitle(s) {
-        if (s.options && s.options.title && s.options.title.text)
+        if (s && s.title) return String(s.title)
+        if (s && s.options && s.options.title && s.options.title.text)
             return String(s.options.title.text)
         return root.title
     }
@@ -264,8 +293,10 @@ Item {
             const vals = ds[d].data || []
             for (let i = 0; i < vals.length; i++) {
                 const p = vals[i]
-                const x = root.num(p.x)
-                const y = root.num(p.y)
+                // Chart.js points are {x, y}; tolerate [x, y] pairs too.
+                const x = root.num(Array.isArray(p) ? p[0] : p.x)
+                const y = root.num(Array.isArray(p) ? p[1] : p.y)
+                if (!isFinite(x) || !isFinite(y)) continue
                 points.push({ x, y, d })
                 if (x < minX) minX = x
                 if (x > maxX) maxX = x
