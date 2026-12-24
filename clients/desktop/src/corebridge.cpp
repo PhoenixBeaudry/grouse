@@ -239,6 +239,8 @@ bool CoreBridge::resolve()
     // ABI 28 adds grouse_open_issue and grouse_new_issue (issue chats, the + box).
     // ABI 29 adds grouse_prepared_send (one-tap send of a drafted reply).
     // ABI 30 adds grouse_unstable_providers_refresh{, _for} (grouse#93).
+    // ABI 31 adds slash_command records; ABI 32 adds grouse_artifacts (the
+    // artifacts shelf, grouse#123).
     static constexpr unsigned kExpectedAbiVersion = 32;
     if (!a.grouse_abi_version) {
         qWarning() << "CoreBridge: core library predates the ABI version symbol; refusing it";
@@ -253,7 +255,7 @@ bool CoreBridge::resolve()
     // left an otherwise accepted .so one NULL call away from a crash (the first
     // user of an unchecked Q_INVOKABLE). The size assertion makes a future
     // member without a REQUIRE line a build error instead of a runtime gap.
-    static_assert(sizeof(AimsApi) / sizeof(void (*)()) == 127,
+    static_assert(sizeof(AimsApi) / sizeof(void (*)()) == 128,
                   "AimsApi gained a symbol: add it to the resolve + REQUIRE lists");
     QStringList missing;
 #define REQUIRE(name) do { if (!a.name) missing << QStringLiteral(#name); } while (0)
