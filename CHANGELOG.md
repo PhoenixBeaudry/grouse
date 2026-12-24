@@ -6,6 +6,17 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Fixed — the label summarizer follows the chat's own model
+
+- **Core (both clients):** the run-label summarizer's hidden session was minted
+  with a bare `session/new`, so with no `GROUSE_LABEL_PROVIDER` /
+  `GROUSE_LABEL_MODEL` override it ran on the SERVER default provider/model — not
+  the chat's selected model, which is what the docs already claimed. The chat's
+  `(provider, model)` is now learned from its config options (session/new|load
+  replies, `config_option_update` notifications and our own `set_config_option`
+  picks) and pinned on the hidden session, re-applied in place when the chat's
+  pick changes (no remint, no extra goose agent). The operator keys remain an
+  explicit override.
 ### Fixed — desktop Tools/context panel no longer freezes the UI (gh#112)
 
 - **Linux desktop:** opening the Tools panel or refreshing the context token count ran

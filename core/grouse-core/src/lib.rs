@@ -609,6 +609,29 @@ pub struct ConfigChoice {
     pub name: String,
 }
 
+/// The `(provider, model)` a config-option list reports, when it names either.
+///
+/// Options with an empty value are ignored: a partial update that carries only
+/// `mode` must not erase the provider/model the chat already reported.
+pub(crate) fn model_from_config(
+    options: &[ConfigOption],
+) -> Option<(Option<String>, Option<String>)> {
+    let pick = |id: &str| {
+        options
+            .iter()
+            .find(|option| option.id == id)
+            .map(|option| option.value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let provider = pick("provider");
+    let model = pick("model");
+    if provider.is_none() && model.is_none() {
+        None
+    } else {
+        Some((provider, model))
+    }
+}
+
 /// One permission option (CONTRACT §5 / inventory §3).
 #[derive(uniffi::Record, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PermissionOption {
@@ -934,13 +957,16 @@ pub const ADVISOR_PROVIDER_KEY: &str = "GROUSE_ADVISOR_PROVIDER";
 /// in `.grouse/ADVISOR.md`, which the advisor reads itself.
 pub const ADVISOR_RULES_KEY: &str = "GROUSE_ADVISOR_RULES";
 
-/// The config keys the run-label summarizer's model comes from, if the operator
-/// wants labels written by something cheaper and faster than the chat model.
+/// The config keys the run-label summarizer's model comes from, as an OVERRIDE
+/// on the chat's own model.
 ///
-/// Optional: unset means the hidden session keeps whatever model the chat uses.
-/// Labels are a few words, so a small local model answers in tens of milliseconds
-/// where a cloud model costs a second or two — the difference between a chip that
-/// names itself while you watch and one that arrives after the turn.
+/// Optional: unset means labels follow the chat's provider/model (the hidden
+/// summarizer session is pinned to them and re-pinned when the chat's pick
+/// changes). Set either key to put labels on something cheaper and faster than
+/// the chat model: a few words from a small local model answer in tens of
+/// milliseconds where a cloud model costs a second or two — the difference
+/// between a chip that names itself while you watch and one that arrives after
+/// the turn.
 pub const LABEL_MODEL_KEY: &str = "GROUSE_LABEL_MODEL";
 /// Same, for the provider (see [`ADVISOR_PROVIDER_KEY`] for why both are useful).
 pub const LABEL_PROVIDER_KEY: &str = "GROUSE_LABEL_PROVIDER";
@@ -1042,6 +1068,14 @@ struct CoreState {
     /// Per-session `updatedAt` — drives cache freshness + the touched sidebar.
     session_freshness: HashMap<String, String>,
     config: Vec<ConfigOption>,
+    /// The `(provider, model)` each chat is running on, learned from its config
+    /// options (session/new|load replies, `config_option_update` notifications,
+    /// and our own set_config_option picks). Keyed by display id.
+    ///
+    /// A hidden session minted with bare `session/new` gets the SERVER default
+    /// provider/model, not the chat's picker — so the run-label summarizer reads
+    /// this back to follow the chat's own model (see `hidden::label_model_pin`).
+    session_models: HashMap<String, (Option<String>, Option<String>)>,
     /// The server the connection (and reconnects) use.
     last_config: Option<ServerConfig>,
     /// Display ids with a turn on the wire. A turn in chat A must not gate
@@ -4395,6 +4429,53 @@ impl Core {
         self.inner.listener.on_sessions(sessions);
     }
 
+    /// Record the provider/model a chat's config options report. Side channels
+    /// that should follow the chat (the run-label summarizer) read this back;
+    /// a hidden session minted with bare `session/new` would otherwise run on
+    /// the SERVER default, not the chat's picker.
+    pub(crate) fn record_session_model(&self, key: &str, options: &[ConfigOption]) {
+        if key.is_empty() {
+            return;
+        }
+        let Some((provider, model)) = model_from_config(options) else {
+            return;
+        };
+        let mut state = self.inner.state.lock();
+        let entry = state.session_models.entry(key.to_string()).or_default();
+        if provider.is_some() {
+            entry.0 = provider;
+        }
+        if model.is_some() {
+            entry.1 = model;
+        }
+    }
+
+    /// Record one `provider`/`model` pick the client just made (for the
+    /// set_config_option reply that carries no configOptions at all).
+    pub(crate) fn record_config_pick(&self, key: &str, config_id: &str, value: &str) {
+        if config_id != "provider" && config_id != "model" {
+            return;
+        }
+        let option = ConfigOption {
+            id: config_id.to_string(),
+            value: value.to_string(),
+            name: String::new(),
+            choices: Vec::new(),
+        };
+        self.record_session_model(key, &[option]);
+    }
+
+    /// The chat's known `(provider, model)`, if its config options ever
+    /// reported them.
+    pub(crate) fn session_model(&self, key: &str) -> Option<(Option<String>, Option<String>)> {
+        self.inner
+            .state
+            .lock()
+            .session_models
+            .get(key)
+            .cloned()
+    }
+
     /// Merge a config reply into the cached option list (session/new|load
     /// replies, set_config_option replies, and `config_option_update`
     /// notifications all funnel here).
@@ -4776,6 +4857,7 @@ impl Core {
             {
                 Ok(reply) => {
                     let options = crate::session::parse_config_options(&reply);
+                    core.record_session_model(&key, &options);
                     core.on_config_reply(options);
                     core.emit_status(ConnectionStatus::Ready);
                     if let Some(peer) = core.peer_for_session(&key) {
@@ -5356,6 +5438,10 @@ impl crate::session::DispatchHost for Core {
         self.finish_turn(key, "error", false);
     }
     fn config(&self, key: &str, options: Vec<ConfigOption>) {
+        // Learn the chat's provider/model even when it is not the chat on
+        // screen: a background chat's turn still gets labelled, and the
+        // labeler must use THAT chat's model.
+        self.record_session_model(key, &options);
         if self.inner.hub.is_displayed(key) {
             self.on_config_reply(options);
         }
@@ -6828,6 +6914,49 @@ mod tests {
                 "call-9 roam:desk:s1 desk".to_string(),
                 "call-9 s1 main".to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn a_chats_provider_and_model_are_learned_from_its_config_options() {
+        let (core, _) = core();
+        assert_eq!(core.session_model("s1"), None);
+        let option = |id: &str, value: &str| ConfigOption {
+            id: id.to_string(),
+            value: value.to_string(),
+            name: String::new(),
+            choices: Vec::new(),
+        };
+        core.record_session_model(
+            "s1",
+            &[
+                option("mode", "auto"),
+                option("provider", "openai"),
+                option("model", "m-a"),
+            ],
+        );
+        assert_eq!(
+            core.session_model("s1"),
+            Some((Some("openai".to_string()), Some("m-a".to_string())))
+        );
+        // A partial update (only the model) keeps the provider.
+        core.record_session_model("s1", &[option("model", "m-b")]);
+        assert_eq!(
+            core.session_model("s1"),
+            Some((Some("openai".to_string()), Some("m-b".to_string())))
+        );
+        // A blank value never erases what is known.
+        core.record_session_model("s1", &[option("model", " ")]);
+        assert_eq!(
+            core.session_model("s1"),
+            Some((Some("openai".to_string()), Some("m-b".to_string())))
+        );
+        // A bare-null set_config_option reply still records the pick.
+        core.record_config_pick("s1", "provider", "gauvin-id");
+        core.record_config_pick("s1", "mode", "auto");
+        assert_eq!(
+            core.session_model("s1"),
+            Some((Some("gauvin-id".to_string()), Some("m-b".to_string())))
         );
     }
 }

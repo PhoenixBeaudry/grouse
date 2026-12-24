@@ -470,6 +470,18 @@ impl Core {
             // a late reply from a dead wire must not overwrite the new one's.
             let current = core.inner.state.lock().conn_gen == gen;
             if current {
+                // Attribute the options to the main wire's bound chat: the
+                // label summarizer follows that chat's model (session/new|load
+                // replies arrive here; bind_session ran before emit_config).
+                let key = core
+                    .inner
+                    .conn
+                    .lock()
+                    .as_ref()
+                    .and_then(|conn| conn.active_session_id());
+                if let Some(key) = key {
+                    core.record_session_model(&key, &options);
+                }
                 core.on_config_reply(options);
             }
         })
