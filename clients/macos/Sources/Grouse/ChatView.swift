@@ -13,6 +13,8 @@ struct ChatView: View {
     @State private var attachments: [URL] = []
     /// The pin mode (AGENTS.md "Scroll is a mode"). Owned here because sending pins.
     @State private var following = true
+    /// The chat's artifacts shelf sheet (gh#123).
+    @State private var showingArtifacts = false
 
     init(chat: ChatModel) {
         self.chat = chat
@@ -53,8 +55,19 @@ struct ChatView: View {
         } message: {
             Text("goose forgets the conversation so far. The transcript stays on screen.")
         }
+        .sheet(isPresented: $showingArtifacts) {
+            ArtifactsSheet()
+        }
         // The model picker and Stop live in the composer, next to what they act on.
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showingArtifacts = true
+                } label: {
+                    Label("Files", systemImage: "folder")
+                }
+                .help("Files and images in this chat")
+            }
             ToolbarItem(placement: .primaryAction) {
                 // Click: fetch what changed. The arrow (or Chat ▸ Full Reload, ⇧⌘R):
                 // replay the whole chat from the server.
@@ -319,6 +332,25 @@ struct ComposerView: View {
     let onSend: () -> Void
     @FocusState private var focused: Bool
     @State private var pasteMonitor = PasteMonitor()
+    @State private var showingPresets = false
+
+    /// The slash commands that match what is typed after `/` (recipe commands and the
+    /// local `/advisor` arrive through `bridge.commands` as full records — gh#125).
+    private var slashMatches: [SlashCommand] {
+        let text = draft
+        guard text.hasPrefix("/"), !text.contains(" "), text.count >= 2 else { return [] }
+        let prefix = text.dropFirst().lowercased()
+        return bridge.commands
+            .filter { Self.commandName($0).lowercased().hasPrefix(prefix) }
+            .prefix(6)
+            .map { $0 }
+    }
+
+    /// A command's name without its `/`: goose advertises names bare, but tolerate a
+    /// server that includes the slash so the composer never draws `//command`.
+    private static func commandName(_ cmd: SlashCommand) -> String {
+        cmd.name.hasPrefix("/") ? String(cmd.name.dropFirst()) : cmd.name
+    }
 
     private var hasText: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -330,6 +362,35 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: 10) {
             if !attachments.isEmpty {
                 AttachmentChips(attachments: $attachments)
+            }
+            if !slashMatches.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(slashMatches.enumerated()), id: \.offset) { pair in
+                        let cmd = pair.element
+                        Button {
+                            draft = "/" + Self.commandName(cmd) + " "
+                            focused = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("/" + Self.commandName(cmd)
+                                     + (cmd.hint.isEmpty ? "" : " " + cmd.hint))
+                                    .font(.callout)
+                                if !cmd.description.isEmpty {
+                                    Text(cmd.description)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                    }
+                }
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.5)))
             }
             TextField(bridge.prompting ? "Queue a message…" : "Message Goose…",
                       text: $draft, axis: .vertical)
@@ -360,6 +421,26 @@ struct ComposerView: View {
                     .buttonStyle(ComposerChipStyle())
                     .font(.callout)
                     .frame(maxWidth: 360, alignment: .leading)
+
+                Button {
+                    bridge.refreshRecipes()
+                    showingPresets = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bookmark")
+                            .foregroundStyle(.secondary)
+                        Text("Presets")
+                    }
+                }
+                .buttonStyle(ComposerChipStyle())
+                .font(.callout)
+                .help("Start a saved recipe preset from the composer")
+                .sheet(isPresented: $showingPresets) {
+                    PresetsSheet { id in
+                        showingPresets = false
+                        bridge.startRecipe(id)
+                    }
+                }
 
                 Spacer(minLength: 8)
 
