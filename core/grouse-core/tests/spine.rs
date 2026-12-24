@@ -415,11 +415,15 @@ fn open_plan_selection_is_table_driven_over_the_public_path() {
     // path to keep its suppression.
     const LIST_STAMP: &str = "messages:1";
 
+    // `expected_tail` is the `_meta.replayTail` the open asks for; `None` is a
+    // LIVE-TURN open, which binds locally and sends no `session/load` at all
+    // (gh#111: a load would replay rows the store holds and put a suppression
+    // window over the live stream while it answered).
     for (name, case, expected_tail) in [
-        ("stale cache", PlanCase::StaleCache, 100u64),
-        ("fresh cache", PlanCase::FreshCache, 1u64),
-        ("mid-turn full refresh", PlanCase::MidTurnRefresh, 1u64),
-        ("bind-only reopen", PlanCase::BindOnlyReopen, 1u64),
+        ("stale cache", PlanCase::StaleCache, Some(100u64)),
+        ("fresh cache", PlanCase::FreshCache, Some(1u64)),
+        ("mid-turn full refresh", PlanCase::MidTurnRefresh, None),
+        ("bind-only reopen", PlanCase::BindOnlyReopen, None),
     ] {
         let h = spine_harness();
         let (core, server, port, ev_rx) = wire!(h);
@@ -476,15 +480,17 @@ fn open_plan_selection_is_table_driven_over_the_public_path() {
             _ => core.open_session(sid.to_string()),
         }
 
-        // The FIRST load is the open's: a stale cache that does not meet the
-        // replayed tail rebuilds with a second, unbounded load right after.
-        let frames = wait_for_frames(&server, "session/load", 1, "the open plan's load");
-        let load = frames.first().expect("a session/load");
-        assert_eq!(
-            load.pointer("/params/_meta/replayTail").and_then(Value::as_u64),
-            Some(expected_tail),
-            "{name}: the plan asked for the wrong window: {load:?}"
-        );
+        if let Some(expected_tail) = expected_tail {
+            // The FIRST load is the open's: a stale cache that does not meet the
+            // replayed tail rebuilds with a second, unbounded load right after.
+            let frames = wait_for_frames(&server, "session/load", 1, "the open plan's load");
+            let load = frames.first().expect("a session/load");
+            assert_eq!(
+                load.pointer("/params/_meta/replayTail").and_then(Value::as_u64),
+                Some(expected_tail),
+                "{name}: the plan asked for the wrong window: {load:?}"
+            );
+        }
 
         // Watch the paint events while waiting for the load's Ready. A live
         // turn may be re-shown (repaint_window at bind, plus the replay's own
@@ -515,6 +521,13 @@ fn open_plan_selection_is_table_driven_over_the_public_path() {
         }
         while let Ok(ev) = ev_rx.try_recv() {
             take(ev);
+        }
+        if expected_tail.is_none() {
+            assert!(
+                server.frames_for("session/load").is_empty(),
+                "{name}: a live-turn open must bind locally, never send session/load: {:?}",
+                server.frames_for("session/load")
+            );
         }
 
         let text: String = core
@@ -979,6 +992,102 @@ fn a_second_chat_prompts_while_the_first_turn_is_in_flight() {
     assert!(ids.contains(&"sess-b".to_string()), "{ids:?}");
 
     core.disconnect();
+}
+
+/// gh#111: a chat reopened while ITS turn is still streaming must bind locally
+/// and keep the live stream flowing. The wire streaming the turn is already
+/// attached to the session; a bind-only `session/load` both replayed rows the
+/// store already held and put a suppression window over the session for as long
+/// as it answered — dropping every live chunk that arrived in it (the CoT, tool
+/// rows and reply tail went invisible until the next open).
+#[test]
+fn reopening_a_live_turn_binds_locally_and_keeps_streaming() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server
+        .hold_prompts
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "first".to_string() }] },
+        Some(SendExpect { session_id: "sess-e2e".to_string() }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while server.frames_for("session/prompt").is_empty() {
+        assert!(Instant::now() < deadline, "the prompt never reached the wire");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(core.turn_in_flight("sess-e2e".to_string()));
+
+    // Switch to another chat (a normal cold load), then back to the live one.
+    core.open_session("sess-b".to_string());
+    // Wait for the LOAD to finish (its Ready): the fake's gate would otherwise
+    // park this load's handler mid-flight and freeze every later frame.
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "sess-b loaded");
+    assert_eq!(core.active_session_id().as_deref(), Some("sess-b"));
+
+    // A `session/load` for the live chat would hold its suppression window
+    // open for the whole load — the exact state gh#111 stalled in.
+    server
+        .gate_load
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    core.open_session("sess-e2e".to_string());
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "sess-e2e rebound");
+    assert_eq!(core.active_session_id().as_deref(), Some("sess-e2e"));
+    let loads = server
+        .frames_for("session/load")
+        .into_iter()
+        .filter(|frame| {
+            frame.pointer("/params/sessionId").and_then(Value::as_str) == Some("sess-e2e")
+        })
+        .count();
+    assert_eq!(
+        loads, 0,
+        "a live-turn reopen must bind locally, never send session/load"
+    );
+
+    // A live chunk pushed for the displayed live-turn chat lands in the
+    // transcript: no suppression window and no emission hold.
+    server.push_notification(json!({
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {
+            "sessionId": "sess-e2e",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": { "type": "text", "text": "live chunk after reopen" },
+                "messageId": "m-live-after"
+            }
+        }
+    }));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let landed = core
+            .rich_transcript()
+            .iter()
+            .any(|item| item.text.contains("live chunk after reopen"));
+        if landed {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "a live chunk streamed after a live-turn reopen was dropped: {:?}\n{}",
+            core.rich_transcript().iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
+            core.turn_log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    core.disconnect();
+    server
+        .gate_load
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    server.release_load.notify_one();
 }
 
 fn jpeg_b64(w: u32, h: u32) -> String {

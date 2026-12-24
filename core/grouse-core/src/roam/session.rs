@@ -223,10 +223,6 @@ impl RoamPeer {
         // main connection applies (one implementation, `session::plan_paint`).
         self.save_open_transcript();
         let key = self.cache_key(&raw);
-        let listed = {
-            let list = self.inner.lock().sessions.clone();
-            freshness_stamp(self.host.as_ref(), &list, &key)
-        };
         // A TURN IN FLIGHT makes the peer's copy incomplete by construction: goose
         // persists a message when it finishes, so no replay can contain the reply
         // being streamed — and a replay that replaces the store deletes it (and
@@ -234,11 +230,11 @@ impl RoamPeer {
         // The store we are already writing into is the newest copy; paint it and
         // bind only.
         let live_turn = self.host.turn_in_flight(&key);
-        let plan = if live_turn {
-            crate::session::PaintPlan::bind_only()
+        let listed = if live_turn {
+            String::new()
         } else {
-            let incomplete = self.host.is_incomplete(&key);
-            crate::session::plan_paint(&self.cache, &key, &listed, force, incomplete)
+            let list = self.inner.lock().sessions.clone();
+            freshness_stamp(self.host.as_ref(), &list, &key)
         };
         {
             let mut inner = self.inner.lock();
@@ -257,9 +253,24 @@ impl RoamPeer {
         let store = self.hub.display(&key);
         if live_turn {
             // The client cleared its rows when it asked for this session, so the
-            // store has to be painted back to it — the load below paints nothing.
+            // store has to be painted back to it. Then bind LOCALLY, with no
+            // wire `session/load`: the link streaming this turn is already
+            // attached to the session, and a load would replay rows the store
+            // already holds — and, while it answered, suppress the LIVE chunks
+            // arriving for it (gh#111: a chat reopened mid-turn lost the CoT,
+            // tool rows and reply tail streamed in that window). The main
+            // wire's live-turn open binds locally the same way.
             store.repaint_window();
+            self.emit_status("ready");
+            let config = self.host.session_config(&key);
+            if !config.is_empty() {
+                self.host.config(&key, config);
+            }
+            self.report_session_opened(&key);
+            return Ok(());
         }
+        let incomplete = self.host.is_incomplete(&key);
+        let plan = crate::session::plan_paint(&self.cache, &key, &listed, force, incomplete);
         // Paint AND replay through the SHARED lifecycle (`session::load_with_plan`):
         // it claims the session's load slot for both halves, so a resync (spawned
         // onto the runtime, not the peer's command loop) can never append its rows

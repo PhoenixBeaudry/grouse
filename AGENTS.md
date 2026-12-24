@@ -208,10 +208,15 @@ keep them when extending the core.
   field, which holds `messages:<n>`, not a time), so it can never suppress the
   replay that would complete it; a settled-but-stale cache merges a bounded tail,
   an incomplete one repaints provisionally behind a tail big enough to replace
-  what it painted. A session with a **turn in flight** is the exception: nothing
-  is painted and the load is BIND-ONLY, because the server persists a message only
-  when it finishes, so a replay cannot contain the reply being streamed — and one
-  that replaces the store deletes it (2026-11-21).
+  what it painted. A session with a **turn in flight** is the exception:
+  nothing is painted and the open BINDS LOCALLY with NO `session/load`, because
+  the server persists a message only when it finishes, so a replay cannot
+  contain the reply being streamed — and one that replaces the store deletes it
+  (2026-11-21). On the live wire the connection streaming the turn is already
+  attached to the session, so the bind only moves the core's active session id
+  (and re-emits the chat's cached config); a `session/load` there was pointless
+  and worse, its suppression window dropped the live chunks that arrived while
+  it answered (gh#111).
   `refresh_session(id, mode)` is the clients' "reload chat" action: `Quick` lets
   freshness decide (so an unchanged chat reloads nothing, and a dropped turn —
   whose cache carries an empty stamp — still replays), `Full` deletes the cache

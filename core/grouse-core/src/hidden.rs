@@ -30,20 +30,26 @@ fn pin_label(pin: Option<&(Option<String>, Option<String>)>) -> String {
     }
 }
 
-/// The model a label pass should use: the operator's `GROUSE_LABEL_PROVIDER` /
-/// `GROUSE_LABEL_MODEL` override when either is set, else the chat's own
-/// `(provider, model)`. Unset with no chat model known stays `(None, None)` —
-/// the server default, which is what an unpinned hidden session gets anyway.
+/// The model a label pass should use, when it has an opinion: the operator's
+/// `GROUSE_LABEL_PROVIDER` / `GROUSE_LABEL_MODEL` override when either is set,
+/// else the chat's own `(provider, model)`.
+///
+/// `None` means NO OPINION — no operator pin AND the chat's model is not known
+/// to this process yet. That is NOT the same as `(None, None)` ("server
+/// default"): treating an unknown chat model as a change to the server default
+/// re-pinned a cached hidden session and minted a fresh goose agent for nothing
+/// (gh#111 turn log: `labels pin changed (opencode_go · deepseek-v4.1-flash ->
+/// server default) — minting a fresh one` on every pass before the chat's
+/// config options had been reported).
 fn label_model_pin(
     pin_provider: Option<String>,
     pin_model: Option<String>,
     chat: Option<(Option<String>, Option<String>)>,
-) -> (Option<String>, Option<String>) {
+) -> Option<(Option<String>, Option<String>)> {
     if pin_provider.is_some() || pin_model.is_some() {
-        (pin_provider, pin_model)
-    } else {
-        chat.unwrap_or((None, None))
+        return Some((pin_provider, pin_model));
     }
+    chat.filter(|(provider, model)| provider.is_some() || model.is_some())
 }
 
 /// True when a prompt is the Grouse-local `/advisor` slash command: one text
@@ -1276,7 +1282,9 @@ rules, cwd={cwd}",
     ) -> (Option<String>, Option<String>) {
         let provider = self.read_config(owner, LABEL_PROVIDER_KEY).await;
         let model = self.read_config(owner, LABEL_MODEL_KEY).await;
-        let (provider, model) = self.desired_pin("labels", key, provider, model);
+        let (provider, model) = self
+            .desired_pin("labels", key, provider, model)
+            .unwrap_or((None, None));
         self.note(format!(
             "labels model pin: provider={} model={}",
             provider.as_deref().unwrap_or("(server default)"),
@@ -1322,18 +1330,20 @@ rules, cwd={cwd}",
     /// The model pin a hidden purpose should carry for `key`: the advisor only
     /// takes the operator's server-config keys (unset = server default), while
     /// the label summarizer falls back to the chat's own provider/model
-    /// ([`label_model_pin`]).
-    fn desired_pin(
+    /// ([`label_model_pin`]). `None` = no opinion (labels only, when neither
+    /// the operator pin nor the chat's model is known): leave the applied pin
+    /// as it is rather than re-pinning to the server default.
+    pub(crate) fn desired_pin(
         &self,
         purpose: &str,
         key: &str,
         provider: Option<String>,
         model: Option<String>,
-    ) -> (Option<String>, Option<String>) {
+    ) -> Option<(Option<String>, Option<String>)> {
         if purpose.starts_with("labels") {
             label_model_pin(provider, model, self.session_model(key))
         } else {
-            (provider, model)
+            Some((provider, model))
         }
     }
 
@@ -1505,7 +1515,13 @@ rules, cwd={cwd}",
                 // review itself will surface the dead link if it is still dead.
                 return Some((hidden, wire));
             };
-            let desired = self.desired_pin(purpose, key, provider, model);
+            let Some(desired) = self.desired_pin(purpose, key, provider, model) else {
+                // Labels only: no operator pin and the chat's model is not known
+                // here yet. Keep the pin the hidden session already carries; a
+                // remint to the server default would be a fresh goose agent for
+                // nothing (gh#111).
+                return Some((hidden, wire));
+            };
             let applied = self
                 .inner
                 .state
@@ -2027,19 +2043,22 @@ mod tests {
         // No operator pin: the chat's own provider/model.
         assert_eq!(
             label_model_pin(None, None, chat.clone()),
-            (Some("gauvin-id".to_string()), Some("Muse Glimmer 1.5".to_string()))
+            Some((Some("gauvin-id".to_string()), Some("Muse Glimmer 1.5".to_string())))
         );
         // An operator pin (either key) overrides the chat's model.
         assert_eq!(
             label_model_pin(Some("openai".to_string()), Some("m-small".to_string()), chat.clone()),
-            (Some("openai".to_string()), Some("m-small".to_string()))
+            Some((Some("openai".to_string()), Some("m-small".to_string())))
         );
         assert_eq!(
             label_model_pin(None, Some("m-only".to_string()), chat),
-            (None, Some("m-only".to_string()))
+            Some((None, Some("m-only".to_string())))
         );
-        // Neither known: the server default (what a bare hidden session gets).
-        assert_eq!(label_model_pin(None, None, None), (None, None));
+        // Neither an operator pin nor a known chat model: NO opinion. Reading
+        // this as "server default" re-pinned and reminted the hidden session on
+        // every pass whose chat had not reported its config yet (gh#111).
+        assert_eq!(label_model_pin(None, None, None), None);
+        assert_eq!(label_model_pin(None, None, Some((None, None))), None);
     }
 
     #[test]

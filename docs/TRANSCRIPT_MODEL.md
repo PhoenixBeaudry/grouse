@@ -558,10 +558,14 @@ painted and the wire is only asked to BIND** (`PaintPlan::bind_only`). The serve
 persists a message when it *finishes*, so a replay can never contain the reply
 being streamed — and a replay that replaces the store deletes it, along with the
 stream id the rest of the reply is appending to. The store is the newest copy of
-a live session, so an open repaints it (`repaint_window`) and takes a bind-only
-load instead. `refresh_session(id, Full)` honours the same rule: it will not clear
-the store of a chat whose turn is live. This is why switching away mid-reply and
-back keeps the reply (2026-11-21).
+a live session, so an open repaints it (`repaint_window`) and binds locally
+without a `session/load`: the connection streaming the turn is already attached
+to the session, so the open only moves the core's active session id and
+re-emits the chat's cached config. A load there was not just pointless — while it
+answered, the suppression window it armed dropped every live chunk that arrived
+for the session (gh#111). `refresh_session(id, Full)` honours the same rule: it
+will not clear the store of a chat whose turn is live. This is why switching away
+mid-reply and back keeps the reply (2026-11-21).
 
 `cache v4` exists because a v3 file could carry a poisoned stamp over a truncated
 transcript. `refresh_session(id)` forces the full replay on demand (the clients'
