@@ -2115,6 +2115,164 @@ fn a_chat_model_pick_is_reapplied_to_the_cached_label_session() {
 }
 
 // ---------------------------------------------------------------------------
+// The dev-chat advisor (#126): only tool-using turns are auto-reviewed, and a
+// Grouse-local `/advisor` slash command reviews the last turn on demand.
+// ---------------------------------------------------------------------------
+
+/// The hidden advisor review prompts among the recorded `session/prompt`
+/// frames, told from the label summarizer's prompt by its instruction header.
+fn advisor_prompts(server: &FakeServer) -> Vec<Value> {
+    server
+        .frames_for("session/prompt")
+        .into_iter()
+        .filter(|frame| {
+            frame
+                .pointer("/params/prompt/0/text")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.starts_with("You are the ADVISOR"))
+        })
+        .collect()
+}
+
+#[test]
+fn advisor_auto_review_skips_a_dev_turn_with_no_tool_calls() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+    core.set_advisor(true);
+    core.new_session_with_mode(None, None, Some("dev".to_string()));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "dev session");
+
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "hello".to_string() }] },
+        None,
+    );
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::RunEnded(_, _)), "turn end");
+    std::thread::sleep(Duration::from_millis(500));
+
+    assert!(
+        advisor_prompts(&server).is_empty(),
+        "a prose-only dev turn has no tool calls to review: {:?}",
+        advisor_prompts(&server)
+    );
+    core.disconnect();
+}
+
+#[test]
+fn advisor_auto_review_skips_a_lookup_only_dev_turn() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    // The default scripted tool is `kagi_search_fetch`: a lookup, not work.
+    server.tool_turn.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+    core.set_advisor(true);
+    core.new_session_with_mode(None, None, Some("dev".to_string()));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "dev session");
+
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "search the web".to_string() }] },
+        None,
+    );
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::RunEnded(_, _)), "turn end");
+
+    // The label pass still runs for the tool run — wait for it so the
+    // advisor (spawned first) would have had its chance too.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let labelled = server.frames_for("session/prompt").iter().any(|frame| {
+            frame
+                .pointer("/params/prompt/0/text")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.starts_with("You are labelling"))
+        });
+        if labelled {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the label pass never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        advisor_prompts(&server).is_empty(),
+        "a lookup-only turn is reading, not work: {:?}",
+        advisor_prompts(&server)
+    );
+    core.disconnect();
+}
+
+#[test]
+fn advisor_auto_review_runs_on_a_dev_turn_with_real_tool_calls() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server.tool_turn.store(true, std::sync::atomic::Ordering::SeqCst);
+    *server.tool_title.lock() = "shell".to_string();
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+    core.set_advisor(true);
+    core.new_session_with_mode(None, None, Some("dev".to_string()));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "dev session");
+
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "make the change".to_string() }] },
+        None,
+    );
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::RunEnded(_, _)), "turn end");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while advisor_prompts(&server).is_empty() {
+        assert!(Instant::now() < deadline, "a dev turn with a shell call must be reviewed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    core.disconnect();
+}
+
+#[test]
+fn the_advisor_slash_command_reviews_the_last_turn_on_demand() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    let (ev_tx, ev_rx) = h.listener();
+    let core = h.core(ev_tx);
+    core.connect(server_config(port));
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)), "Ready");
+    // Advisor on, but this is a prose turn in an ordinary chat: the automatic
+    // path declines it.
+    core.set_advisor(true);
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "just a question".to_string() }] },
+        None,
+    );
+    wait_for(&ev_rx, |ev| matches!(ev, Ev::RunEnded(_, _)), "turn end");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(advisor_prompts(&server).is_empty(), "auto path must decline a prose turn");
+
+    // `/advisor` is a Grouse-local command: it never reaches goose, it reviews
+    // the last completed turn.
+    core.send_prompt(
+        Prompt { blocks: vec![PromptBlock::Text { text: "/advisor".to_string() }] },
+        None,
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while advisor_prompts(&server).is_empty() {
+        assert!(Instant::now() < deadline, "/advisor must trigger a review");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let slash_on_wire = server.frames_for("session/prompt").iter().any(|frame| {
+        frame
+            .pointer("/params/prompt/0/text")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.trim().eq_ignore_ascii_case("/advisor"))
+    });
+    assert!(!slash_on_wire, "the local command must not be sent to goose");
+    core.disconnect();
+}
+
+// ---------------------------------------------------------------------------
 // A prompt is NOT echoed on the wire (goose sends no `user_message_chunk` for a
 // prompt we sent — it next crosses the wire in a `session/load` replay). So the
 // core keeps its own copy. Without it the transcript, and the cache saved from

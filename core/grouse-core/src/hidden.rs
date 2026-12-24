@@ -46,6 +46,32 @@ fn label_model_pin(
     }
 }
 
+/// True when a prompt is the Grouse-local `/advisor` slash command: one text
+/// block that is just `/advisor` (trimmed, case-insensitive). The core
+/// intercepts it before the wire and reviews the last completed turn.
+pub(crate) fn is_advisor_command(prompt: &Prompt) -> bool {
+    if prompt.blocks.len() != 1 {
+        return false;
+    }
+    match &prompt.blocks[0] {
+        PromptBlock::Text { text } => text.trim().eq_ignore_ascii_case("/advisor"),
+        _ => false,
+    }
+}
+
+/// Whether a tool call is a read-only lookup (web search / fetch) rather than
+/// work the advisor should review. A turn that only looked something up has no
+/// change or reasoning path to critique.
+fn is_lookup_tool(title: &str) -> bool {
+    let name = title
+        .split(" · ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    name.contains("search") || name.contains("web_fetch") || name.contains("kagi_fetch")
+}
+
 /// How many times a stranded review is re-exported (every 3 s) before giving up.
 const ADVISOR_RESYNC_MAX_ATTEMPTS: u8 = 40;
 const ADVISOR_RESYNC_DELAY_SECS: u64 = 3;
@@ -511,25 +537,33 @@ impl Core {
         // The turn's record, captured at seal. No record means nothing to review against.
         let snapshot = snapshot.unwrap_or_default();
         let run_ids = snapshot.runs.clone();
+        // GATE — only turns that did reviewable work get an automatic review. A
+        // prose-only turn has no tool calls to inspect, and a turn whose only tools
+        // were web searches/fetches was reading, not changing anything. (2026-12-23;
+        // this replaces the earlier "every turn" rule, which reviewed prose turns
+        // too because a dev chat of prose turns then produced no review at all.)
+        // The manual `/advisor` command bypasses this gate.
+        let calls = self.store_for(&key).run_calls(&run_ids);
+        let reviewable = calls.iter().any(|call| !is_lookup_tool(&call.title));
         // A declined review is SILENT to the reader, which is right — but it left no
         // way to tell "declined at a gate" from "ran and answered nothing material",
-        // and the three gates live in two different pieces of client state. One line
-        // in the turn log whenever the switch is ON is the whole diagnostic: a dev
-        // chat with `dev=false` is a mode the client never learned, `runs=0` a turn
-        // with no tool calls, and a line with neither means it started.
+        // and the gates live in different pieces of client state. One line in the
+        // turn log whenever the switch is ON is the whole diagnostic: a dev chat
+        // with `dev=false` is a mode the client never learned, `runs=0` a turn with
+        // no tool calls, `reviewable=false` lookups only.
         if enabled {
             self.note(format!(
-                "advisor {key}: dev={is_dev} runs={} {}",
+                "advisor {key}: dev={is_dev} runs={} calls={} reviewable={} {}",
                 run_ids.len(),
-                if is_dev { "reviewing" } else { "skipped" }
+                calls.len(),
+                reviewable,
+                if is_dev && reviewable && !snapshot.followup {
+                    "reviewing"
+                } else {
+                    "skipped"
+                }
             ));
         }
-        // EVERY turn in a dev chat, tool-using or not: a turn that only talks can still be
-        // wrong about the ask, and skipping those made a working advisor look dead (a
-        // dev chat of prose turns produced no review at all — 2026-11-30). "nothing
-        // material" keeps the quiet turns quiet, which is the silence rule's job, not a
-        // gate's.
-        //
         // A follow-up turn is the agent answering the advisor: reviewing it would start the
         // next follow-up, and the chat would take turns with itself forever.
         //
@@ -542,9 +576,55 @@ impl Core {
             self.note(format!("advisor {key}: this turn IS the follow-up — not reviewing it"));
             return;
         }
-        if !enabled || !is_dev {
+        if !enabled || !is_dev || !reviewable {
             return;
         }
+        let core = self.clone();
+        crate::roam::runtime().spawn(async move {
+            core.review_turn(owner, key, run_ids, snapshot).await;
+        });
+    }
+
+    /// The Grouse-local `/advisor` slash command: review the LAST completed turn
+    /// on demand, bypassing the automatic gates (prose-only, lookup-only,
+    /// follow-up). The reader asked for it.
+    ///
+    /// Called from the send paths BEFORE `supersede_advisor`, so the command
+    /// neither reaches goose nor cancels the review it is requesting.
+    pub(crate) fn run_manual_advisor_review(
+        &self,
+        owner: &Arc<dyn crate::session::ChatEndpoint>,
+        key: &str,
+    ) {
+        if !self.features() {
+            return;
+        }
+        let (enabled, current_epoch, snapshot) = {
+            let state = self.inner.state.lock();
+            (
+                state.advisor,
+                state.advisor_epoch.get(key).copied().unwrap_or(0),
+                state.last_turn_review.get(key).cloned(),
+            )
+        };
+        let Some(mut snapshot) = snapshot else {
+            self.note(format!("advisor {key}: /advisor — no completed turn to review yet"));
+            return;
+        };
+        if !enabled {
+            self.note(format!("advisor {key}: /advisor — the advisor switch is off"));
+            return;
+        }
+        // A prompt sent AFTER this command still supersedes the review (the
+        // send path bumps the epoch); earlier turns do not.
+        snapshot.epoch = current_epoch;
+        let run_ids = snapshot.runs.clone();
+        self.note(format!(
+            "advisor {key}: /advisor — reviewing the last turn ({} runs)",
+            run_ids.len()
+        ));
+        let owner = owner.clone();
+        let key = key.to_string();
         let core = self.clone();
         crate::roam::runtime().spawn(async move {
             core.review_turn(owner, key, run_ids, snapshot).await;
@@ -1960,5 +2040,33 @@ mod tests {
         );
         // Neither known: the server default (what a bare hidden session gets).
         assert_eq!(label_model_pin(None, None, None), (None, None));
+    }
+
+    #[test]
+    fn the_advisor_slash_command_is_recognised() {
+        let prompt = |text: &str| Prompt {
+            blocks: vec![PromptBlock::Text { text: text.to_string() }],
+        };
+        assert!(is_advisor_command(&prompt("/advisor")));
+        assert!(is_advisor_command(&prompt("  /Advisor \n")));
+        assert!(!is_advisor_command(&prompt("/advisor please")));
+        assert!(!is_advisor_command(&prompt("/compact")));
+        assert!(!is_advisor_command(&Prompt {
+            blocks: vec![
+                PromptBlock::Text { text: "/advisor".to_string() },
+                PromptBlock::Text { text: "extra".to_string() },
+            ],
+        }));
+    }
+
+    #[test]
+    fn lookup_tools_are_not_reviewable_work() {
+        assert!(is_lookup_tool("kagi_search_fetch"));
+        assert!(is_lookup_tool("kagi_search_fetch · fairphone"));
+        assert!(is_lookup_tool("web_search"));
+        assert!(is_lookup_tool("web_fetch · https://example.com"));
+        assert!(!is_lookup_tool("shell · git diff"));
+        assert!(!is_lookup_tool("edit"));
+        assert!(!is_lookup_tool("delegate"));
     }
 }

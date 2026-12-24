@@ -493,6 +493,9 @@ pub(crate) struct FakeServer {
     /// A per-turn counter so the scripted tool call gets a fresh id each turn
     /// (`tc-1`, `tc-2`, …) — a second turn must not collide with the first.
     pub(crate) tool_call_seq: Arc<std::sync::atomic::AtomicU64>,
+    /// The title of the scripted tool call in a `tool_turn` (default
+    /// `kagi_search_fetch`; tests that need a reviewable tool set `shell`).
+    pub(crate) tool_title: Arc<Mutex<String>>,
 }
 
 impl FakeServer {
@@ -528,6 +531,7 @@ impl FakeServer {
             fresh_session_row: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             config_absent: Arc::new(Mutex::new(Vec::new())),
             tool_call_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            tool_title: Arc::new(Mutex::new("kagi_search_fetch".to_string())),
         });
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -995,7 +999,7 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
                             "update": {
                                 "sessionUpdate": "tool_call",
                                 "toolCallId": format!("tc-{tool_call}"),
-                                "title": "kagi_search_fetch",
+                                "title": server.tool_title.lock().clone(),
                                 "rawInput": { "query": "fairphone charging" }
                             }
                         }

@@ -648,6 +648,25 @@ pub(crate) fn model_from_config(
     }
 }
 
+/// The slash commands a client should offer: what the server last announced,
+/// plus Grouse-local commands that never reach goose. `/advisor` is offered
+/// whenever the advisor switch is on — the core intercepts it (see
+/// `hidden::is_advisor_command`) and runs a review of the last completed turn.
+pub(crate) fn merged_commands(state: &CoreState, features: bool) -> Vec<SlashCommand> {
+    let mut commands = state.server_commands.clone();
+    let has_advisor = commands
+        .iter()
+        .any(|c| c.name.trim_start_matches('/').eq_ignore_ascii_case("advisor"));
+    if features && state.advisor && !has_advisor {
+        commands.push(SlashCommand {
+            name: "advisor".to_string(),
+            description: "review the last turn with the advisor".to_string(),
+            hint: String::new(),
+        });
+    }
+    commands
+}
+
 /// One permission option (CONTRACT §5 / inventory §3).
 #[derive(uniffi::Record, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PermissionOption {
@@ -1158,6 +1177,10 @@ struct CoreState {
     /// every list it has seen. The advisor's trigger needs it at turn end, which is
     /// long after the list that taught us.
     session_modes: std::collections::HashMap<String, String>,
+    /// The server's slash commands for the current session, as last announced
+    /// (`available_commands_update`). Re-emitted merged with Grouse-local
+    /// commands (see [`merged_commands`]) when the advisor switch changes.
+    server_commands: Vec<SlashCommand>,
     /// Sessions whose `session/load` replay is in progress. Replayed thought
     /// chunks are framing for the following tool run, not rows of their own.
     /// Shared by every transport, so the rule is one rule.
@@ -1259,6 +1282,9 @@ struct CoreState {
     /// by then the store and `turn_ask` may already belong to the NEXT turn — which is exactly why
     /// the ask was empty and the reply "not there" (2026-12-02).
     turn_review: HashMap<String, TurnSnapshot>,
+    /// The LAST sealed turn of each chat, kept after `turn_review` is consumed by the
+    /// automatic review: the Grouse-local `/advisor` slash command reviews it on demand.
+    last_turn_review: HashMap<String, TurnSnapshot>,
     /// Notes the advisor has raised and the agent has not answered yet, per chat. Usually
     /// emptied within a second by `maybe_follow_up`; they wait here when the chat is busy or its
     /// owner is not ready, and `finish_turn` retries.
@@ -2312,6 +2338,21 @@ impl Core {
             && !self.inner.hub.has_store(&target)
         {
             eprintln!("grouse-core: send_prompt rejected — unknown session");
+            return;
+        }
+        // Grouse-local slash commands never reach goose: `/advisor` reviews the
+        // LAST completed turn on demand. Handled here — before `supersede_advisor`,
+        // which would otherwise cancel the very review being asked for.
+        if crate::hidden::is_advisor_command(&prompt) && files.is_empty() {
+            if let Some(owner) = self.owner_for(&target) {
+                let busy = self.inner.state.lock().in_flight.contains(&target);
+                if !busy && owner.accepts_prompt() {
+                    self.run_local_command(&owner, &target, &prompt);
+                    return;
+                }
+            }
+            // Offline or busy: park it like any prompt; the flush handles it.
+            self.queue_prompt(prompt, files, expect);
             return;
         }
         // The reader has spoken: the advisor does not get to answer a turn they
@@ -3503,7 +3544,19 @@ impl Core {
     /// design: this is "my dev chats get a second opinion", not a per-chat flag to
     /// remember. Off by default — each review is a real model call.
     pub fn set_advisor(&self, on: bool) {
-        self.inner.state.lock().advisor = on;
+        let features = self.features();
+        let (changed, have_server_commands, merged) = {
+            let mut state = self.inner.state.lock();
+            let changed = state.advisor != on;
+            state.advisor = on;
+            let have = !state.server_commands.is_empty();
+            (changed, have, merged_commands(&state, features))
+        };
+        // The offer changed: re-announce the merged list so an open composer's
+        // `/advisor` autocomplete appears/disappears without a reload.
+        if changed && have_server_commands {
+            self.inner.listener.on_commands(merged);
+        }
     }
 
     pub fn advisor(&self) -> bool {
@@ -3694,8 +3747,30 @@ impl Core {
         if busy || !owner.accepts_prompt() {
             return Err((prompt, files, expect));
         }
+        if crate::hidden::is_advisor_command(&prompt) && files.is_empty() {
+            self.run_local_command(&owner, session, &prompt);
+            return Ok(());
+        }
         self.spawn_prompt(owner, session.to_string(), prompt, files);
         Ok(())
+    }
+
+    /// Handle a Grouse-local slash command before it reaches goose. Returns the
+    /// prompt's fate without sending anything to the wire.
+    ///
+    /// The client set its busy state when it sent this prompt and clears it on a
+    /// run end — goose saw nothing here, so end the "turn" explicitly.
+    fn run_local_command(
+        &self,
+        owner: &Arc<dyn crate::session::ChatEndpoint>,
+        session: &str,
+        prompt: &Prompt,
+    ) {
+        debug_assert!(crate::hidden::is_advisor_command(prompt));
+        self.run_manual_advisor_review(owner, session);
+        self.inner
+            .listener
+            .on_run_ended(session.to_string(), "end_turn".to_string());
     }
 
     /// Park a prompt until the displayed chat's owner can accept it.
@@ -4114,17 +4189,19 @@ impl Core {
                 )
             };
             let (reply, steers) = self.store_for(key).turn_texts_since(mark.as_deref());
-            self.inner.state.lock().turn_review.insert(
-                key.to_string(),
-                TurnSnapshot {
-                    ask,
-                    reply,
-                    steers,
-                    runs,
-                    epoch,
-                    followup,
-                },
-            );
+            let snapshot = TurnSnapshot {
+                ask,
+                reply,
+                steers,
+                runs,
+                epoch,
+                followup,
+            };
+            let mut state = self.inner.state.lock();
+            state.turn_review.insert(key.to_string(), snapshot.clone());
+            // Kept past the automatic review's `turn_review.remove`: the
+            // Grouse-local `/advisor` command reviews the LAST completed turn.
+            state.last_turn_review.insert(key.to_string(), snapshot);
         }
         if remote_touched {
             self.save_cache_unstamped(key);
@@ -5470,8 +5547,14 @@ impl crate::session::DispatchHost for Core {
     fn commands(&self, _key: &str, commands: Vec<SlashCommand>) {
         // Slash commands are a connection-level capability, not chat content:
         // forward them even while a transient session is binding (the old
-        // spine behavior).
-        self.inner.listener.on_commands(commands);
+        // spine behavior). Grouse-local commands (`/advisor`) ride along.
+        let features = self.features();
+        let merged = {
+            let mut state = self.inner.state.lock();
+            state.server_commands = commands;
+            merged_commands(&state, features)
+        };
+        self.inner.listener.on_commands(merged);
     }
     fn permission(&self, key: &str, mut request: PermissionRequest) {
         // The approval record must name its chat and wire: the reader may be
@@ -5885,6 +5968,12 @@ mod tests {
                 .filter_map(|line| line.strip_prefix("permission ").map(str::to_string))
                 .collect()
         }
+        fn command_lists(&self) -> Vec<String> {
+            self.lines()
+                .into_iter()
+                .filter_map(|line| line.strip_prefix("commands ").map(str::to_string))
+                .collect()
+        }
         fn push(&self, line: String) {
             self.0.lock().unwrap().push(line);
         }
@@ -5928,7 +6017,10 @@ mod tests {
         fn on_active_run(&self, session: String, run: String) {
             self.push(format!("active_run {session} {run}"));
         }
-        fn on_commands(&self, _: Vec<SlashCommand>) {}
+        fn on_commands(&self, commands: Vec<SlashCommand>) {
+            let names: Vec<&str> = commands.iter().map(|c| c.name.as_str()).collect();
+            self.push(format!("commands {}", names.join(",")));
+        }
         fn on_session_open_failed(&self, _: String, _: String) {}
         fn on_session_opened(&self, session_id: String) {
             self.push(format!("opened {session_id}"));
@@ -6973,6 +7065,33 @@ mod tests {
         assert_eq!(
             core.session_model("s1"),
             Some((Some("gauvin-id".to_string()), Some("m-b".to_string())))
+        );
+    }
+
+    #[test]
+    fn the_advisor_switch_adds_the_local_advisor_slash_command() {
+        let (core, events) = core();
+        let server = |name: &str| SlashCommand {
+            name: name.to_string(),
+            description: String::new(),
+            hint: String::new(),
+        };
+        core.set_advisor(true);
+        core.host()
+            .commands("s1", vec![server("compact"), server("undo")]);
+        assert_eq!(
+            events.command_lists().last().map(String::as_str),
+            Some("compact,undo,advisor"),
+            "the local /advisor command rides the server's list: {:?}",
+            events.command_lists()
+        );
+        // Turning the switch off removes the local command on the next offer.
+        core.set_advisor(false);
+        assert_eq!(
+            events.command_lists().last().map(String::as_str),
+            Some("compact,undo"),
+            "{:?}",
+            events.command_lists()
         );
     }
 }

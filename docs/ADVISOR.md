@@ -11,8 +11,13 @@ per note in each client.
 A second opinion on the turn that just ended, in a **dev** chat (`grouse.mode=dev`), when the
 "Review each dev turn with an advisor" switch is on (global, off by default).
 
-- **Every turn.** Tool-using or not: a turn that only talks can still be wrong about what was
-  asked, and gating on tool calls made a working advisor look dead.
+- **Tool-using turns only (2026-12-23).** The automatic review runs only when the turn did
+  reviewable work — at least one tool call that is not just a web search/fetch. Prose-only
+  turns and lookup-only turns are skipped (both used to be reviewed too; an earlier rule
+  reviewed every turn because a dev chat of prose turns then produced no review at all,
+  2026-11-30). A **`/advisor`** slash command reviews the last completed turn on demand,
+  bypassing the gate: it is Grouse-local (intercepted in the core before the wire, never sent
+  to goose) and offered in the slash autocomplete whenever the advisor switch is on.
 - **One turn of context, by construction.** The review runs on a hidden session
   (`session/new` with `_meta.hidden`, never listed), is prompted once, and is truncated back to
   empty afterwards, so nothing accumulates and nothing from the rest of the chat can leak in.
