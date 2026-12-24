@@ -623,6 +623,95 @@ pub struct SlashCommand {
     /// Placeholder for free text typed after the command name; empty when the
     /// command takes none.
     pub hint: String,
+
+}
+
+/// One file or image in a chat's artifacts shelf (gh#123).
+///
+/// Derived from the transcript: every `Item::files` entry (user uploads and
+/// server-shared files) and every image carried by a row. The list is a view
+/// over what the transcript already holds — no extra storage and no goose
+/// change; `sha256`/`path` are the same keys `fetch_file` takes.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Artifact {
+    pub name: String,
+    pub mime: String,
+    pub bytes: u64,
+    /// Server-side path for a shared file (the key `fetch_file` takes); empty
+    /// for images and for locally echoed uploads.
+    pub path: String,
+    /// Content digest when known; the key that dedupes a repeated file.
+    pub sha256: String,
+    /// `"file"` or `"image"`.
+    pub kind: String,
+    /// The transcript row that carries it (what "show in chat" scrolls to).
+    pub item_id: String,
+    pub seq: u32,
+    /// `data:` URI for an image (empty for files).
+    pub preview: String,
+}
+
+/// Build the artifacts shelf from a transcript's rich items, in transcript
+/// order: files first per row, then its images. A file repeated on another row
+/// is one shelf entry (deduped by digest, or by item+name when there is none);
+/// an identical image is listed once.
+pub(crate) fn artifacts_from_items(items: &[Item]) -> Vec<Artifact> {
+    let mut out = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for item in items {
+        for (i, file) in item.files.iter().enumerate() {
+            let key = if !file.sha256.is_empty() {
+                format!("sha:{}", file.sha256)
+            } else {
+                format!("item:{}:{}:{}", item.id, file.name, i)
+            };
+            if !seen.insert(key) {
+                continue;
+            }
+            out.push(Artifact {
+                name: file.name.clone(),
+                mime: file.mime.clone(),
+                bytes: file.bytes,
+                path: file.path.clone(),
+                sha256: file.sha256.clone(),
+                kind: "file".to_string(),
+                item_id: item.id.clone(),
+                seq: item.seq,
+                preview: String::new(),
+            });
+        }
+        for uri in &item.images {
+            if !seen.insert(format!("img:{uri}")) {
+                continue;
+            }
+            let mime = uri
+                .strip_prefix("data:")
+                .and_then(|rest| rest.split(';').next())
+                .filter(|m| !m.is_empty())
+                .unwrap_or("image/*")
+                .to_string();
+            let ext = match mime.as_str() {
+                "image/png" => "png",
+                "image/jpeg" => "jpg",
+                "image/gif" => "gif",
+                "image/webp" => "webp",
+                _ => "img",
+            };
+            let bytes = (uri.len() as u64) * 3 / 4;
+            out.push(Artifact {
+                name: format!("image-{}.{}", item.seq, ext),
+                mime,
+                bytes,
+                path: String::new(),
+                sha256: String::new(),
+                kind: "image".to_string(),
+                item_id: item.id.clone(),
+                seq: item.seq,
+                preview: uri.clone(),
+            });
+        }
+    }
+    out
 }
 
 /// The `(provider, model)` a config-option list reports, when it names either.
@@ -3447,6 +3536,12 @@ impl Core {
         self.store()
             .map(|store| store.rich_transcript())
             .unwrap_or_default()
+    }
+
+    /// The artifacts shelf for a session: files and images in its transcript,
+    /// in transcript order (gh#123). Pure view over the store — no extra state.
+    pub fn artifacts(&self, session_id: String) -> Vec<Artifact> {
+        artifacts_from_items(&self.store_for(&session_id).rich_transcript())
     }
 
     /// One rich item by id from the displayed session.
@@ -7093,5 +7188,48 @@ mod tests {
             "{:?}",
             events.command_lists()
         );
+    }
+
+    #[test]
+    fn artifacts_are_listed_from_the_transcript_files_and_images() {
+        let item = |id: &str, seq: u32, files: Vec<crate::attachments::UploadedFile>, images: Vec<String>| Item {
+            id: id.to_string(),
+            kind: ItemKind::User,
+            text: String::new(),
+            detail: String::new(),
+            output: String::new(),
+            status: String::new(),
+            app_key: String::new(),
+            calls: vec![],
+            thought: String::new(),
+            summary: String::new(),
+            steps: vec![],
+            attachments: 0,
+            files,
+            images,
+            message_id: String::new(),
+            seq,
+            created: 0,
+            card: String::new(),
+        };
+        let file = |name: &str, sha: &str| crate::attachments::UploadedFile {
+            name: name.to_string(),
+            mime: "application/pdf".to_string(),
+            bytes: 10,
+            path: "/p".to_string(),
+            sha256: sha.to_string(),
+        };
+        let items = vec![
+            item("a", 1, vec![file("doc.pdf", "abc")], vec!["data:image/png;base64,AAAA".to_string()]),
+            item("b", 2, vec![file("doc.pdf", "abc")], vec![]),
+        ];
+        let list = artifacts_from_items(&items);
+        assert_eq!(list.len(), 2, "a repeated file is one shelf entry: {list:?}");
+        assert_eq!(list[0].name, "doc.pdf");
+        assert_eq!(list[0].kind, "file");
+        assert_eq!(list[1].kind, "image");
+        assert_eq!(list[1].mime, "image/png");
+        assert_eq!(list[1].seq, 1);
+        assert!(list[1].preview.starts_with("data:image/png"));
     }
 }

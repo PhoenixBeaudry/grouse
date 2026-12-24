@@ -1055,6 +1055,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_archive_session(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_artifacts(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_core_assistant_project(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_assistant_stack(
@@ -1446,6 +1448,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_grouse_core_fn_method_core_archive_session(`ptr`: Long,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_grouse_core_fn_method_core_artifacts(`ptr`: Long,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_grouse_core_fn_method_core_assistant_project(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_grouse_core_fn_method_core_assistant_stack(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1861,6 +1865,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_archive_session() and 0xFFFF) != 46828) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_artifacts() and 0xFFFF) != 35913) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_core_assistant_project() and 0xFFFF) != 34818) {
@@ -2938,6 +2945,12 @@ public interface CoreInterface {
     fun `archiveSession`(`sessionId`: kotlin.String)
     
     /**
+     * The artifacts shelf for a session: files and images in its transcript,
+     * in transcript order (gh#123). Pure view over the store — no extra state.
+     */
+    fun `artifacts`(`sessionId`: kotlin.String): List<Artifact>
+    
+    /**
      * The goose project that holds the assistant's own conversations (one chat per
      * thread label). A client creating a thread chat passes this as `new_session`'s
      * `project_id`: the session then inherits the project's instructions, which is
@@ -3781,6 +3794,24 @@ open class Core: Disposable, AutoCloseable, CoreInterface
 }
     }
     
+    
+
+    
+    /**
+     * The artifacts shelf for a session: files and images in its transcript,
+     * in transcript order (gh#123). Pure view over the store — no extra state.
+     */override fun `artifacts`(`sessionId`: kotlin.String): List<Artifact> {
+            return FfiConverterSequenceTypeArtifact.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_artifacts(
+        it,
+        
+        FfiConverterString.lower(`sessionId`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -7409,6 +7440,103 @@ public object FfiConverterTypeAdvisorNote: FfiConverterRustBuffer<AdvisorNote> {
     override fun write(value: AdvisorNote, buf: ByteBuffer) {
             FfiConverterString.write(value.`severity`, buf)
             FfiConverterString.write(value.`text`, buf)
+    }
+}
+
+
+
+/**
+ * One file or image in a chat's artifacts shelf (gh#123).
+ *
+ * Derived from the transcript: every `Item::files` entry (user uploads and
+ * server-shared files) and every image carried by a row. The list is a view
+ * over what the transcript already holds — no extra storage and no goose
+ * change; `sha256`/`path` are the same keys `fetch_file` takes.
+ */
+data class Artifact (
+    var `name`: kotlin.String
+    , 
+    var `mime`: kotlin.String
+    , 
+    var `bytes`: kotlin.ULong
+    , 
+    /**
+     * Server-side path for a shared file (the key `fetch_file` takes); empty
+     * for images and for locally echoed uploads.
+     */
+    var `path`: kotlin.String
+    , 
+    /**
+     * Content digest when known; the key that dedupes a repeated file.
+     */
+    var `sha256`: kotlin.String
+    , 
+    /**
+     * `"file"` or `"image"`.
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * The transcript row that carries it (what "show in chat" scrolls to).
+     */
+    var `itemId`: kotlin.String
+    , 
+    var `seq`: kotlin.UInt
+    , 
+    /**
+     * `data:` URI for an image (empty for files).
+     */
+    var `preview`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeArtifact: FfiConverterRustBuffer<Artifact> {
+    override fun read(buf: ByteBuffer): Artifact {
+        return Artifact(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Artifact) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`mime`) +
+            FfiConverterULong.allocationSize(value.`bytes`) +
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterString.allocationSize(value.`sha256`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`itemId`) +
+            FfiConverterUInt.allocationSize(value.`seq`) +
+            FfiConverterString.allocationSize(value.`preview`)
+    )
+
+    override fun write(value: Artifact, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`mime`, buf)
+            FfiConverterULong.write(value.`bytes`, buf)
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterString.write(value.`sha256`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`itemId`, buf)
+            FfiConverterUInt.write(value.`seq`, buf)
+            FfiConverterString.write(value.`preview`, buf)
     }
 }
 
@@ -11554,6 +11682,34 @@ public object FfiConverterSequenceTypeAdvisorNote: FfiConverterRustBuffer<List<A
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeAdvisorNote.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeArtifact: FfiConverterRustBuffer<List<Artifact>> {
+    override fun read(buf: ByteBuffer): List<Artifact> {
+        val len = buf.getInt()
+        return List<Artifact>(len) {
+            FfiConverterTypeArtifact.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Artifact>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeArtifact.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Artifact>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeArtifact.write(it, buf)
         }
     }
 }

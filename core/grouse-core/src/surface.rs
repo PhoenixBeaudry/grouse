@@ -52,9 +52,9 @@ macro_rules! record_surface {
 
 use crate::attachments::{FileEvent, UploadedFile};
 use crate::{
-    AdvisorNote, ActiveWork, ConfigChoice, ConfigOption, Item, ItemKind, PermissionOption, PermissionRequest,
-    ProjectSummary, PromptBlock, SessionOwner, SessionSummary, SlashCommand, SubagentStep, ToolCall,
-    TranscriptOp,
+    AdvisorNote, ActiveWork, Artifact, ConfigChoice, ConfigOption, Item, ItemKind, PermissionOption,
+    PermissionRequest, ProjectSummary, PromptBlock, SessionOwner, SessionSummary, SlashCommand,
+    SubagentStep, ToolCall, TranscriptOp,
 };
 
 /// The same for an enum whose variants all carry fields (`{ .. }` matches them).
@@ -361,6 +361,14 @@ record_surface!(
     SLASH_COMMAND_FIELDS,
     "slash_command": name, description, hint
 );
+
+// One shelf entry as both clients render it (gh#123): files and images from a chat's transcript.
+record_surface!(
+    Artifact,
+    ARTIFACT_FIELDS,
+    "artifact": name, mime, bytes, path, sha256, kind, item_id, seq, preview
+);
+
 
 /// The same callbacks with their parameter types, for the signature check.
 ///

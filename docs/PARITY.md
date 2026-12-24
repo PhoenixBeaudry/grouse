@@ -85,7 +85,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 34
+excluded = 35
 
 | surface | android | desktop |
 |---|---|---|
@@ -215,6 +215,15 @@ excluded = 34
 | `slash_command.name` | yes: ChatComposer.kt#cmd.name | yes: ui/ChatPage.qml#modelData.name |
 | `slash_command.description` | yes: ChatComposer.kt#cmd.description | yes: ui/ChatPage.qml#modelData.description |
 | `slash_command.hint` | yes: ChatComposer.kt#cmd.hint | yes: ui/ChatPage.qml#modelData.hint |
+| `artifact.name` | yes: Drawer.kt#art.name | yes: ui/ArtifactsDialog.qml#modelData.name |
+| `artifact.mime` | yes: Drawer.kt#art.mime | yes: src/manager.cpp#value(QStringLiteral("mime")) |
+| `artifact.bytes` | yes: Drawer.kt#art.bytes | yes: ui/ArtifactsDialog.qml#modelData.bytes |
+| `artifact.path` | yes: Drawer.kt#art.path | yes: src/manager.cpp#value(QStringLiteral("path")) |
+| `artifact.sha256` | yes: Drawer.kt#art.sha256 | yes: src/manager.cpp#value(QStringLiteral("sha256")) |
+| `artifact.kind` | yes: Drawer.kt#art.kind | yes: ui/ArtifactsDialog.qml#modelData.kind |
+| `artifact.item_id` | yes: Drawer.kt#it.itemId | yes: src/manager.cpp#value(QStringLiteral("item_id")) |
+| `artifact.seq` | yes: Drawer.kt#it.seq | yes: src/manager.cpp#value(QStringLiteral("seq")) |
+| `artifact.preview` | excluded: no inline image preview on the phone yet — images are listed by name and size; the transcript's own image rows still render them | yes: ui/ArtifactsDialog.qml#modelData.preview |
 | `ui.chat-file-card` | yes: ChatScreen.kt#fun SharedFileRow | yes: ui/FileCard.qml#objectName: "cardName" |
 | `ui.fileInlineImage` | yes: Files.kt#fun isInlineImage | yes: ui/ImageCard.qml#objectName: "cardImage" |
 | `ui.chat-attachment-card` | yes: Files.kt#AttachmentCard | yes: ui/AttachmentCard.qml#objectName: "cardName" |

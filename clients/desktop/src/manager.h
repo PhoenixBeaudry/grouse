@@ -639,6 +639,9 @@ public:
     Q_INVOKABLE void fetchFile(const QString &sessionId, const QString &path,
                                const QString &name, const QString &mime,
                                const QString &sha256);
+    /// The current chat's artifacts shelf (gh#123): files and images the
+    /// transcript carries, as a JSON array read synchronously from the core.
+    Q_INVOKABLE QVariantList artifacts();
     /** The key a download card is stored under: the OWNING session's display id
      *  plus the server-side path. `on_file` used to be keyed by path alone, so two
      *  chats (or two roam peers) fetching the same server path shared one progress
