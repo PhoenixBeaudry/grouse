@@ -18,7 +18,12 @@ All notable changes to Grouse are recorded here. The format is based on
   follows the same conservative rule as the main wire's reconnect resume
   (`on_connection_ended`): it re-opens the owed session only while that session is the
   displayed chat; otherwise the resume is skipped (the session keeps its `open_session_id`
-  and its cache, and reloads normally when tapped).
+  and its cache, and reloads normally when tapped). `load_session` itself now keys its
+  display claim on what is on screen: every user-intent open already displayed the chat
+  before queueing the load, so a stale queued open (tap a roam chat while its link is down,
+  then switch to another chat) loads into that chat's own background store instead of
+  stealing the gate, and only an on-screen open announces `on_session_opened` or a load
+  failure.
 
 ### Fixed — chart cards render again on Android and desktop (gh#134)
 

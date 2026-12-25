@@ -1265,6 +1265,47 @@ mod tests {
         );
     }
 
+    /// A queued open that runs after the reader switched away must not take
+    /// the display either: a tap displays the peer chat at the moment it is
+    /// queued (`Core::open_on_peer`), then a container chat is opened while the
+    /// link is still down, and the command loop drains the stale OpenSession on
+    /// reconnect. `load_session` keys its display claim on what is displayed
+    /// now, so that load lands in the chat's own (background) store instead of
+    /// gate-dropping the chat on screen.
+    #[test]
+    fn a_stale_queued_open_does_not_steal_the_display_from_another_chat() {
+        let listener = test_listener();
+        let (peer, _cmd_rx) = offline_peer(
+            "laptop",
+            listener.clone(),
+            gate(Arc::new(AtomicBool::new(false))),
+        );
+        peer.hub.display("20261225_14");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _ = rt.block_on(peer.load_session("s1".into(), "/w".into(), false));
+
+        assert_eq!(peer.hub.displayed_key().as_deref(), Some("20261225_14"));
+        let events = listener.events.lock();
+        assert!(
+            !events
+                .iter()
+                .any(|e| e.starts_with("session_opened") || e.starts_with("open_failed")),
+            "an off-screen load announces nothing: {events:?}"
+        );
+        drop(events);
+
+        // The same load while the session IS displayed claims as before.
+        peer.hub.display("roam:laptop:s1");
+        let _ = rt.block_on(peer.load_session("s1".into(), "/w".into(), false));
+        let events = listener.events.lock();
+        assert!(
+            events
+                .iter()
+                .any(|e| e.starts_with("open_failed roam:laptop:s1")),
+            "a displayed load still runs and reports: {events:?}"
+        );
+    }
+
     #[test]
     fn peer_rows_carry_an_effective_mode() {
         // A mode is a tag, and a tag is write-only: the walk's answer arrives out of
