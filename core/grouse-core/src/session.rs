@@ -202,7 +202,13 @@ mod tests {
         }
         LOAD_TIMEOUT_SECS.store(1, Ordering::SeqCst);
         let error = crate::roam::runtime()
-            .block_on(load_request(&Hang, "s1", "/work", Some(80)))
+            .block_on(load_request(
+                &Hang,
+                "s1",
+                "/work",
+                Some(80),
+                ReplayIntent::Observe,
+            ))
             .err();
         LOAD_TIMEOUT_SECS.store(600, Ordering::SeqCst);
         let error = error.expect("a load with no answer is an error, not a wait");
@@ -220,7 +226,13 @@ mod tests {
         );
         REBUILD_TIMEOUT_SECS.store(1, Ordering::SeqCst);
         let error = crate::roam::runtime()
-            .block_on(load_request(&Hang, "s1", "/work", None))
+            .block_on(load_request(
+                &Hang,
+                "s1",
+                "/work",
+                None,
+                ReplayIntent::Observe,
+            ))
             .err();
         REBUILD_TIMEOUT_SECS.store(120, Ordering::SeqCst);
         assert!(
@@ -256,6 +268,7 @@ mod tests {
             }
             fn touched(&self, _k: String, _t: String, _u: String) {}
             fn active_run(&self, _k: String, _r: String) {}
+            fn goose_metadata(&self, _key: &str, _goose: &Value) {}
             fn turn_lost(&self, _k: &str) {}
             fn config(&self, _k: &str, _o: Vec<ConfigOption>) {}
             fn usage(&self, _k: &str, _u: i64, _s: i64, _c: f64, _cur: String) {}
@@ -470,6 +483,7 @@ mod tests {
         stamps: StdMutex<Vec<String>>,
         events: StdMutex<Vec<String>>,
         backlogs: StdMutex<Vec<usize>>,
+        metadata: StdMutex<Vec<(String, Value)>>,
     }
 
     impl TestHost {
@@ -480,6 +494,7 @@ mod tests {
                 stamps: StdMutex::new(Vec::new()),
                 events: StdMutex::new(Vec::new()),
                 backlogs: StdMutex::new(Vec::new()),
+                metadata: StdMutex::new(Vec::new()),
             })
         }
     }
@@ -493,6 +508,12 @@ mod tests {
         }
         fn touched(&self, _key: String, _title: String, _updated: String) {}
         fn active_run(&self, _key: String, _run: String) {}
+        fn goose_metadata(&self, key: &str, goose: &Value) {
+            self.metadata
+                .lock()
+                .unwrap()
+                .push((key.to_string(), goose.clone()));
+        }
         fn turn_lost(&self, _key: &str) {}
         fn config(&self, _key: &str, _options: Vec<ConfigOption>) {}
         fn usage(&self, _key: &str, _u: i64, _s: i64, _c: f64, _cur: String) {}
@@ -847,7 +868,15 @@ mod tests {
         };
         apply_paint(&store, &plan); // the caller's pre-verification paint
         crate::roam::runtime()
-            .block_on(replay_session(&server, host.as_ref(), &store, "s1", "/w", true, false))
+            .block_on(replay_session(
+                &server,
+                host.as_ref(),
+                &store,
+                "s1",
+                "/w",
+                ReplayAsk::for_mode(true, false),
+                ReplayIntent::Attach,
+            ))
             .expect("the load answered");
 
         assert_eq!(server.tails.lock().unwrap().as_slice(), [Some(REPLAY_TAIL as u64)]);
@@ -1124,6 +1153,90 @@ mod tests {
     }
 
     #[test]
+    fn only_interactive_requests_claim_a_server_run() {
+        let prompt = Prompt {
+            blocks: vec![PromptBlock::Text {
+                text: "research".into(),
+            }],
+        };
+        let hidden = prompt_params(&prompt, "hidden");
+        let interactive = interactive_prompt_params(&prompt, "s1");
+        assert_eq!(interactive["_meta"]["gooseKeepAlive"], true);
+        assert_eq!(interactive["prompt"], hidden["prompt"]);
+        assert!(hidden.get("_meta").is_none());
+        let page = session_load_params("s1", "/work", Some(80));
+        assert!(page.pointer("/_meta/gooseKeepAlive").is_none());
+    }
+
+    #[test]
+    fn a_live_run_can_have_the_same_message_count_as_a_fresh_cache() {
+        struct RunningServer;
+        impl ChatEndpoint for RunningServer {
+            fn request(
+                &self,
+                method: &str,
+                params: Value,
+            ) -> BoxFuture<'static, Result<Value, AcpError>> {
+                let reply = match method {
+                    "_goose/unstable/session/info" => json!({
+                        "session": { "_meta": { "messageCount": 3, "goose": { "activeRunId": "run" } } }
+                    }),
+                    "session/load" => {
+                        assert_eq!(params["_meta"]["replayTail"], REPLAY_TAIL);
+                        assert_eq!(params["_meta"]["gooseKeepAlive"], true);
+                        json!({ "_meta": { "goose": { "goal": null } } })
+                    }
+                    _ => panic!("unexpected {method}"),
+                };
+                Box::pin(async move { Ok(reply) })
+            }
+            fn notify(&self, _: &str, _: Value) -> Result<(), AcpError> {
+                Ok(())
+            }
+            fn wire_id(&self, key: &str) -> String {
+                key.into()
+            }
+            fn accepts_prompt(&self) -> bool {
+                true
+            }
+            fn label(&self) -> Option<String> {
+                None
+            }
+        }
+        let store = Arc::new(crate::transcript::TranscriptStore::new(Box::new(
+            NullListener,
+        )));
+        let host = TestHost::new(store.clone());
+        crate::roam::runtime()
+            .block_on(replay_session(
+                &RunningServer,
+                host.as_ref(),
+                &store,
+                "s1",
+                "/w",
+                ReplayAsk::for_mode(true, false),
+                ReplayIntent::Attach,
+            ))
+            .expect("attach");
+        // A load is a snapshot. A progress-only notification must leave the
+        // interruption and active run fields alone, even on the peer pipeline.
+        let progress = json!({ "goal": { "status": "running" } });
+        let notification = serde_json::from_value(json!({
+            "sessionId": "s1",
+            "update": { "sessionUpdate": "session_info_update", "_meta": { "goose": progress } }
+        }))
+        .expect("valid session notification");
+        dispatch(host.as_ref(), notification);
+        let patches = host.metadata.lock().unwrap();
+        assert_eq!(patches[0].0, "s1");
+        assert_eq!(
+            patches[0].1,
+            json!({ "goal": null, "interruptedRun": null })
+        );
+        assert_eq!(patches[1].1, progress);
+    }
+
+    #[test]
     fn a_session_info_update_declares_one_of_three_run_states() {
         // goose's `activeRunId` is three-state and the last two must not be
         // conflated: a generated session-name update says NOTHING about runs,
@@ -1146,6 +1259,10 @@ mod tests {
             "an explicit null is an end, not silence"
         );
 
+        for invalid in [json!(false), json!({}), json!("")] {
+            let meta = json!({ "goose": { "activeRunId": invalid } });
+            assert!(declared_run_in_info(&json!({ "_meta": meta })).is_none());
+        }
         let name_only =
             SessionInfoUpdate::new().title("Grouse").meta(meta(json!({ "messageCount": 12 })));
         assert_eq!(

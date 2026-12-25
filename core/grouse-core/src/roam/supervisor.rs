@@ -433,6 +433,7 @@ impl RoamPeer {
             crate::spine::unregister_permission_answer(id);
         }
         inner.pending_permission.clear();
+        std::mem::take(&mut inner.request_scope).close();
         if inner.closing {
             inner.status = ConnectionStatus::Disconnected;
             return;

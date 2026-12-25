@@ -325,6 +325,14 @@ pub(crate) fn prompt_params(prompt: &Prompt, wire_id: &str) -> Value {
     json!({ "sessionId": wire_id, "prompt": blocks })
 }
 
+/// Only a user turn on the HTTP wire may outlive its connection. Hidden
+/// summarizers, advisor reviews and task updates keep the ordinary ACP policy.
+pub(crate) fn interactive_prompt_params(prompt: &Prompt, wire_id: &str) -> Value {
+    let mut params = prompt_params(prompt, wire_id);
+    params["_meta"] = json!({ "gooseKeepAlive": true });
+    params
+}
+
 /// Control RPCs are bounded; a prompt is not (the reply IS the turn's end).
 /// One timeout table for every transport.
 pub(crate) fn rpc_timeout(method: &str) -> Option<Duration> {
@@ -387,13 +395,14 @@ pub(crate) async fn load_request(
     key: &str,
     cwd: &str,
     tail: Option<usize>,
+    intent: ReplayIntent,
 ) -> Result<Value, AcpError> {
     let limit = load_timeout(tail.is_none());
-    match tokio::time::timeout(
-        limit,
-        endpoint.request("session/load", session_load_params(key, cwd, tail)),
-    )
-    .await
+    let mut params = session_load_params(&endpoint.wire_id(key), cwd, tail);
+    if intent == ReplayIntent::Attach {
+        params["_meta"]["gooseKeepAlive"] = Value::Bool(true);
+    }
+    match tokio::time::timeout(limit, endpoint.request("session/load", params)).await
     {
         Ok(reply) => reply,
         Err(_) => Err(AcpError::internal_error().data(format!(

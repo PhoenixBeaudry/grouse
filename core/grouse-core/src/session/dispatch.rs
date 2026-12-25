@@ -24,6 +24,8 @@ pub(crate) trait DispatchHost: Send + Sync {
     fn touched(&self, key: String, title: String, updated_at: String);
     /// Run start (non-empty id) or end (empty id).
     fn active_run(&self, key: String, run_id: String);
+    /// A Goose metadata patch. Missing fields keep their previous value.
+    fn goose_metadata(&self, key: &str, goose: &Value);
     /// The wire carrying `key`'s turn is gone, so nothing on it can ever end
     /// that turn. Ending it is the transport's call, not a timeout's: only the
     /// connection knows the reply it was waiting for can no longer arrive.
@@ -191,6 +193,11 @@ impl DispatchHost for PrefixHost {
     fn active_run(&self, key: String, run_id: String) {
         if let Some(host) = self.host() {
             host.active_run(key, run_id);
+        }
+    }
+    fn goose_metadata(&self, key: &str, goose: &Value) {
+        if let Some(host) = self.host() {
+            host.goose_metadata(key, goose);
         }
     }
     fn turn_lost(&self, key: &str) {
@@ -367,7 +374,15 @@ pub(crate) fn declared_run_state(
         .as_ref()
         .and_then(|meta| meta.get("goose"))
         .and_then(|goose| goose.get("activeRunId"))
-        .map(|value| value.as_str().unwrap_or_default().to_string())
+        .and_then(run_id_or_end)
+}
+
+fn run_id_or_end(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => Some(String::new()),
+        Value::String(id) if !id.is_empty() => Some(id.clone()),
+        _ => None,
+    }
 }
 
 /// The run a raw `session/info` reply's `session` object declares, in the same three
@@ -381,7 +396,7 @@ pub(crate) fn declared_run_state(
 pub(crate) fn declared_run_in_info(session: &serde_json::Value) -> Option<String> {
     session
         .pointer("/_meta/goose/activeRunId")
-        .map(|value| value.as_str().unwrap_or_default().to_string())
+        .and_then(run_id_or_end)
 }
 
 /// The single `session/update` dispatch. Every transport calls this; there is
@@ -538,6 +553,9 @@ pub(crate) fn dispatch(
             }
         }
         SessionUpdate::SessionInfoUpdate(info) => {
+            if let Some(goose) = info.meta.as_ref().and_then(|m| m.get("goose")) {
+                host.goose_metadata(&key, goose);
+            }
             // `activeRunId` is three-state, and the difference between the last
             // two states is load-bearing:
             //

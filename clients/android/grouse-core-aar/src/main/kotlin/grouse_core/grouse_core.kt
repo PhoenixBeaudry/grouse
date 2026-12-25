@@ -797,6 +797,18 @@ internal interface UniffiCallbackInterfaceGrouseUnstableListenerMethod23 : com.s
 internal interface UniffiCallbackInterfaceGrouseUnstableListenerMethod24 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`method`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceForkListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`goal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceForkListenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`interruption`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceForkListenerMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`team`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceForkListenerMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceFileSourceMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -985,6 +997,34 @@ internal open class UniffiVTableCallbackInterfaceGrouseUnstableListener(
         `onDictationConfig` = other.`onDictationConfig`
         `onTranscript` = other.`onTranscript`
         `onError` = other.`onError`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onGoal", "onInterruptedRun", "onTeam", "onWorkerControl")
+internal open class UniffiVTableCallbackInterfaceForkListener(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onGoal`: UniffiCallbackInterfaceForkListenerMethod0? = null,
+    @JvmField internal var `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1? = null,
+    @JvmField internal var `onTeam`: UniffiCallbackInterfaceForkListenerMethod2? = null,
+    @JvmField internal var `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onGoal`: UniffiCallbackInterfaceForkListenerMethod0? = null,
+        `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1? = null,
+        `onTeam`: UniffiCallbackInterfaceForkListenerMethod2? = null,
+        `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+    ): UniffiVTableCallbackInterfaceForkListener(`uniffiFree`,`uniffiClone`,`onGoal`,`onInterruptedRun`,`onTeam`,`onWorkerControl`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceForkListener) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onGoal` = other.`onGoal`
+        `onInterruptedRun` = other.`onInterruptedRun`
+        `onTeam` = other.`onTeam`
+        `onWorkerControl` = other.`onWorkerControl`
     }
 
 }
@@ -1203,6 +1243,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_window(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_control_worker(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_core_get_team(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_core_set_fork_listener(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_filesource_name(
     ): Int
     external fun uniffi_grouse_core_checksum_method_filesource_mime(
@@ -1411,6 +1457,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_grouseunstablelistener_on_error(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_goal(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_interrupted_run(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_team(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_worker_control(
+    ): Int
     external fun ffi_grouse_core_uniffi_contract_version(
     ): Int
 
@@ -1429,6 +1483,7 @@ internal object UniffiLib {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "grouse_core"))
         uniffiCallbackInterfaceFileSource.register(this)
         uniffiCallbackInterfaceCoreListener.register(this)
+        uniffiCallbackInterfaceForkListener.register(this)
         uniffiCallbackInterfaceGrouseUnstableListener.register(this)
         
     }
@@ -1596,6 +1651,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_window(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_grouse_core_fn_method_core_control_worker(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`instruction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_get_team(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_set_fork_listener(`ptr`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_grouse_core_fn_clone_filesource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_grouse_core_fn_free_filesource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1717,6 +1778,8 @@ internal object UniffiLib {
     external fun uniffi_grouse_core_fn_init_callback_vtable_corelistener(`vtable`: UniffiVTableCallbackInterfaceCoreListener,
     ): Unit
     external fun uniffi_grouse_core_fn_init_callback_vtable_grouseunstablelistener(`vtable`: UniffiVTableCallbackInterfaceGrouseUnstableListener,
+    ): Unit
+    external fun uniffi_grouse_core_fn_init_callback_vtable_forklistener(`vtable`: UniffiVTableCallbackInterfaceForkListener,
     ): Unit
     external fun uniffi_grouse_core_fn_func_decide_notify(`envelope`: RustBuffer.ByValue,`ctx`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2089,6 +2152,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_core_window() and 0xFFFF) != 53063) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_grouse_core_checksum_method_core_control_worker() and 0xFFFF) != 755) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_get_team() and 0xFFFF) != 12303) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_core_set_fork_listener() and 0xFFFF) != 25512) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_grouse_core_checksum_method_filesource_name() and 0xFFFF) != 47624) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2399,6 +2471,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_grouse_core_checksum_method_grouseunstablelistener_on_error() and 0xFFFF) != 48618) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_goal() and 0xFFFF) != 7479) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_interrupted_run() and 0xFFFF) != 55944) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_team() and 0xFFFF) != 28625) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_worker_control() and 0xFFFF) != 15770) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -3580,6 +3664,12 @@ public interface CoreInterface {
      * The pagination cursor for the displayed session.
      */
     fun `window`(): TranscriptWindow
+    
+    fun `controlWorker`(`sessionId`: kotlin.String, `workerId`: kotlin.String, `action`: kotlin.String, `instruction`: kotlin.String?)
+    
+    fun `getTeam`(`sessionId`: kotlin.String, `workerId`: kotlin.String?)
+    
+    fun `setForkListener`(`listener`: ForkListener)
     
     companion object
 }
@@ -5281,6 +5371,49 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     }
     )
     }
+    
+
+    override fun `controlWorker`(`sessionId`: kotlin.String, `workerId`: kotlin.String, `action`: kotlin.String, `instruction`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_control_worker(
+        it,
+        
+        FfiConverterString.lower(`sessionId`),
+        FfiConverterString.lower(`workerId`),
+        FfiConverterString.lower(`action`),
+        FfiConverterOptionalString.lower(`instruction`),_status)
+}
+    }
+    
+    
+
+    override fun `getTeam`(`sessionId`: kotlin.String, `workerId`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_get_team(
+        it,
+        
+        FfiConverterString.lower(`sessionId`),
+        FfiConverterOptionalString.lower(`workerId`),_status)
+}
+    }
+    
+    
+
+    override fun `setForkListener`(`listener`: ForkListener)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_set_fork_listener(
+        it,
+        
+        FfiConverterTypeForkListener.lower(`listener`),_status)
+}
+    }
+    
     
 
     
@@ -7445,6 +7578,245 @@ public object FfiConverterTypeAdvisorNote: FfiConverterRustBuffer<AdvisorNote> {
 
 
 
+data class AgentActivity (
+    var `id`: kotlin.String
+    , 
+    var `kind`: kotlin.String
+    , 
+    var `text`: kotlin.String
+    , 
+    var `timestamp`: kotlin.String
+    , 
+    var `toolName`: kotlin.String?
+    , 
+    var `toolCallId`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentActivity: FfiConverterRustBuffer<AgentActivity> {
+    override fun read(buf: ByteBuffer): AgentActivity {
+        return AgentActivity(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentActivity) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterString.allocationSize(value.`timestamp`) +
+            FfiConverterOptionalString.allocationSize(value.`toolName`) +
+            FfiConverterOptionalString.allocationSize(value.`toolCallId`)
+    )
+
+    override fun write(value: AgentActivity, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterString.write(value.`timestamp`, buf)
+            FfiConverterOptionalString.write(value.`toolName`, buf)
+            FfiConverterOptionalString.write(value.`toolCallId`, buf)
+    }
+}
+
+
+
+data class AgentTeam (
+    var `workers`: List<AgentWorker>
+    , 
+    var `activity`: List<AgentActivity>
+    , 
+    var `truncated`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentTeam: FfiConverterRustBuffer<AgentTeam> {
+    override fun read(buf: ByteBuffer): AgentTeam {
+        return AgentTeam(
+            FfiConverterSequenceTypeAgentWorker.read(buf),
+            FfiConverterSequenceTypeAgentActivity.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentTeam) = (
+            FfiConverterSequenceTypeAgentWorker.allocationSize(value.`workers`) +
+            FfiConverterSequenceTypeAgentActivity.allocationSize(value.`activity`) +
+            FfiConverterBoolean.allocationSize(value.`truncated`)
+    )
+
+    override fun write(value: AgentTeam, buf: ByteBuffer) {
+            FfiConverterSequenceTypeAgentWorker.write(value.`workers`, buf)
+            FfiConverterSequenceTypeAgentActivity.write(value.`activity`, buf)
+            FfiConverterBoolean.write(value.`truncated`, buf)
+    }
+}
+
+
+
+data class AgentWorker (
+    var `id`: kotlin.String
+    , 
+    var `parentId`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `role`: kotlin.String
+    , 
+    var `acceptance`: kotlin.String
+    , 
+    var `background`: kotlin.Boolean
+    , 
+    var `external`: kotlin.Boolean
+    , 
+    var `status`: kotlin.String
+    , 
+    var `outcome`: kotlin.String?
+    , 
+    var `provider`: kotlin.String
+    , 
+    var `model`: kotlin.String
+    , 
+    var `createdAt`: kotlin.String
+    , 
+    var `updatedAt`: kotlin.String
+    , 
+    var `tokens`: kotlin.Long
+    , 
+    var `toolCount`: kotlin.Long
+    , 
+    var `activeTool`: kotlin.String?
+    , 
+    var `result`: kotlin.String?
+    , 
+    var `note`: kotlin.String?
+    , 
+    var `dependsOn`: List<kotlin.String>
+    , 
+    var `files`: List<kotlin.String>
+    , 
+    var `canCancel`: kotlin.Boolean
+    , 
+    var `canSteer`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAgentWorker: FfiConverterRustBuffer<AgentWorker> {
+    override fun read(buf: ByteBuffer): AgentWorker {
+        return AgentWorker(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AgentWorker) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`parentId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`role`) +
+            FfiConverterString.allocationSize(value.`acceptance`) +
+            FfiConverterBoolean.allocationSize(value.`background`) +
+            FfiConverterBoolean.allocationSize(value.`external`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterOptionalString.allocationSize(value.`outcome`) +
+            FfiConverterString.allocationSize(value.`provider`) +
+            FfiConverterString.allocationSize(value.`model`) +
+            FfiConverterString.allocationSize(value.`createdAt`) +
+            FfiConverterString.allocationSize(value.`updatedAt`) +
+            FfiConverterLong.allocationSize(value.`tokens`) +
+            FfiConverterLong.allocationSize(value.`toolCount`) +
+            FfiConverterOptionalString.allocationSize(value.`activeTool`) +
+            FfiConverterOptionalString.allocationSize(value.`result`) +
+            FfiConverterOptionalString.allocationSize(value.`note`) +
+            FfiConverterSequenceString.allocationSize(value.`dependsOn`) +
+            FfiConverterSequenceString.allocationSize(value.`files`) +
+            FfiConverterBoolean.allocationSize(value.`canCancel`) +
+            FfiConverterBoolean.allocationSize(value.`canSteer`)
+    )
+
+    override fun write(value: AgentWorker, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`parentId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`role`, buf)
+            FfiConverterString.write(value.`acceptance`, buf)
+            FfiConverterBoolean.write(value.`background`, buf)
+            FfiConverterBoolean.write(value.`external`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterOptionalString.write(value.`outcome`, buf)
+            FfiConverterString.write(value.`provider`, buf)
+            FfiConverterString.write(value.`model`, buf)
+            FfiConverterString.write(value.`createdAt`, buf)
+            FfiConverterString.write(value.`updatedAt`, buf)
+            FfiConverterLong.write(value.`tokens`, buf)
+            FfiConverterLong.write(value.`toolCount`, buf)
+            FfiConverterOptionalString.write(value.`activeTool`, buf)
+            FfiConverterOptionalString.write(value.`result`, buf)
+            FfiConverterOptionalString.write(value.`note`, buf)
+            FfiConverterSequenceString.write(value.`dependsOn`, buf)
+            FfiConverterSequenceString.write(value.`files`, buf)
+            FfiConverterBoolean.write(value.`canCancel`, buf)
+            FfiConverterBoolean.write(value.`canSteer`, buf)
+    }
+}
+
+
+
 /**
  * One file or image in a chat's artifacts shelf (gh#123).
  *
@@ -7637,6 +8009,97 @@ public object FfiConverterTypeConfigOption: FfiConverterRustBuffer<ConfigOption>
             FfiConverterString.write(value.`value`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterSequenceTypeConfigChoice.write(value.`choices`, buf)
+    }
+}
+
+
+
+data class GoalCheckpoint (
+    var `round`: kotlin.Long
+    , 
+    var `phase`: kotlin.String
+    , 
+    var `at`: kotlin.Long
+    , 
+    var `summary`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGoalCheckpoint: FfiConverterRustBuffer<GoalCheckpoint> {
+    override fun read(buf: ByteBuffer): GoalCheckpoint {
+        return GoalCheckpoint(
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: GoalCheckpoint) = (
+            FfiConverterLong.allocationSize(value.`round`) +
+            FfiConverterString.allocationSize(value.`phase`) +
+            FfiConverterLong.allocationSize(value.`at`) +
+            FfiConverterString.allocationSize(value.`summary`)
+    )
+
+    override fun write(value: GoalCheckpoint, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`round`, buf)
+            FfiConverterString.write(value.`phase`, buf)
+            FfiConverterLong.write(value.`at`, buf)
+            FfiConverterString.write(value.`summary`, buf)
+    }
+}
+
+
+
+data class InterruptedRun (
+    var `runId`: kotlin.String
+    , 
+    var `startedAt`: kotlin.Long
+    , 
+    var `reason`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeInterruptedRun: FfiConverterRustBuffer<InterruptedRun> {
+    override fun read(buf: ByteBuffer): InterruptedRun {
+        return InterruptedRun(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: InterruptedRun) = (
+            FfiConverterString.allocationSize(value.`runId`) +
+            FfiConverterLong.allocationSize(value.`startedAt`) +
+            FfiConverterString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: InterruptedRun, buf: ByteBuffer) {
+            FfiConverterString.write(value.`runId`, buf)
+            FfiConverterLong.write(value.`startedAt`, buf)
+            FfiConverterString.write(value.`reason`, buf)
     }
 }
 
@@ -8431,13 +8894,14 @@ data class ServerConfig (
     /**
      * `true` -> accept any server certificate (historical trust-all). When
      * `false` (the default) the transport verifies the chain and hostname
-     * against WebPKI roots plus any `ca_cert_pem`. Set on a self-signed host.
+     * using WebPKI or a configured pin. Leave false for pinned self-signed servers.
      */
     var `acceptInvalidCerts`: kotlin.Boolean
     , 
     /**
      * PEM-encoded CA certificate(s) added to the verifier's trust store when
      * verifying (ignored when `accept_invalid_certs` is `true`).
+     * Alternatively, a sha256/ pin over the entire DER leaf certificate.
      */
     var `caCertPem`: kotlin.String?
     , 
@@ -8874,6 +9338,79 @@ public object FfiConverterTypeSubagentStep: FfiConverterRustBuffer<SubagentStep>
     override fun write(value: SubagentStep, buf: ByteBuffer) {
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`detail`, buf)
+    }
+}
+
+
+
+data class TimedGoal (
+    var `objective`: kotlin.String
+    , 
+    var `status`: kotlin.String
+    , 
+    var `phase`: kotlin.String
+    , 
+    var `deadline`: kotlin.Long
+    , 
+    var `durationSecs`: kotlin.Long
+    , 
+    var `remainingSecs`: kotlin.Long
+    , 
+    var `rounds`: kotlin.Long
+    , 
+    var `checkpoints`: List<GoalCheckpoint>
+    , 
+    var `reason`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTimedGoal: FfiConverterRustBuffer<TimedGoal> {
+    override fun read(buf: ByteBuffer): TimedGoal {
+        return TimedGoal(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceTypeGoalCheckpoint.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TimedGoal) = (
+            FfiConverterString.allocationSize(value.`objective`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterString.allocationSize(value.`phase`) +
+            FfiConverterLong.allocationSize(value.`deadline`) +
+            FfiConverterLong.allocationSize(value.`durationSecs`) +
+            FfiConverterLong.allocationSize(value.`remainingSecs`) +
+            FfiConverterLong.allocationSize(value.`rounds`) +
+            FfiConverterSequenceTypeGoalCheckpoint.allocationSize(value.`checkpoints`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: TimedGoal, buf: ByteBuffer) {
+            FfiConverterString.write(value.`objective`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterString.write(value.`phase`, buf)
+            FfiConverterLong.write(value.`deadline`, buf)
+            FfiConverterLong.write(value.`durationSecs`, buf)
+            FfiConverterLong.write(value.`remainingSecs`, buf)
+            FfiConverterLong.write(value.`rounds`, buf)
+            FfiConverterSequenceTypeGoalCheckpoint.write(value.`checkpoints`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
     }
 }
 
@@ -10948,6 +11485,122 @@ public object FfiConverterTypeCoreListener: FfiConverterCallbackInterface<CoreLi
 
 
 
+public interface ForkListener {
+    
+    fun `onGoal`(`sessionId`: kotlin.String, `goal`: TimedGoal?)
+    
+    fun `onInterruptedRun`(`sessionId`: kotlin.String, `interruption`: InterruptedRun?)
+    
+    /**
+     * A missing team without an error indicates a server without session/team.
+     */
+    fun `onTeam`(`sessionId`: kotlin.String, `workerId`: kotlin.String?, `team`: AgentTeam?, `error`: kotlin.String?)
+    
+    fun `onWorkerControl`(`sessionId`: kotlin.String, `workerId`: kotlin.String, `action`: kotlin.String, `error`: kotlin.String?)
+    
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceForkListener {
+    internal object `onGoal`: UniffiCallbackInterfaceForkListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`goal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onGoal`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterOptionalTypeTimedGoal.lift(`goal`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`interruption`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onInterruptedRun`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterOptionalTypeInterruptedRun.lift(`interruption`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onTeam`: UniffiCallbackInterfaceForkListenerMethod2 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`team`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onTeam`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterOptionalString.lift(`workerId`),
+                    FfiConverterOptionalTypeAgentTeam.lift(`team`),
+                    FfiConverterOptionalString.lift(`error`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod3 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onWorkerControl`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterString.lift(`workerId`),
+                    FfiConverterString.lift(`action`),
+                    FfiConverterOptionalString.lift(`error`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeForkListener.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeForkListener.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceForkListener.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onGoal`,
+        `onInterruptedRun`,
+        `onTeam`,
+        `onWorkerControl`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_grouse_core_fn_init_callback_vtable_forklistener(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypeForkListener: FfiConverterCallbackInterface<ForkListener>()
+
+
+
+
+
 /**
  * Unstable events (CONTRACT §5). Retiring with `grouse-unstable`.
  */
@@ -11516,6 +12169,70 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeAgentTeam: FfiConverterRustBuffer<AgentTeam?> {
+    override fun read(buf: ByteBuffer): AgentTeam? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAgentTeam.read(buf)
+    }
+
+    override fun allocationSize(value: AgentTeam?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAgentTeam.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AgentTeam?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAgentTeam.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeInterruptedRun: FfiConverterRustBuffer<InterruptedRun?> {
+    override fun read(buf: ByteBuffer): InterruptedRun? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeInterruptedRun.read(buf)
+    }
+
+    override fun allocationSize(value: InterruptedRun?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeInterruptedRun.allocationSize(value)
+        }
+    }
+
+    override fun write(value: InterruptedRun?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeInterruptedRun.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeItem: FfiConverterRustBuffer<Item?> {
     override fun read(buf: ByteBuffer): Item? {
         if (buf.get().toInt() == 0) {
@@ -11570,6 +12287,38 @@ public object FfiConverterOptionalTypeSendExpect: FfiConverterRustBuffer<SendExp
         } else {
             buf.put(1)
             FfiConverterTypeSendExpect.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTimedGoal: FfiConverterRustBuffer<TimedGoal?> {
+    override fun read(buf: ByteBuffer): TimedGoal? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTimedGoal.read(buf)
+    }
+
+    override fun allocationSize(value: TimedGoal?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTimedGoal.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TimedGoal?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTimedGoal.write(value, buf)
         }
     }
 }
@@ -11692,6 +12441,62 @@ public object FfiConverterSequenceTypeAdvisorNote: FfiConverterRustBuffer<List<A
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeAgentActivity: FfiConverterRustBuffer<List<AgentActivity>> {
+    override fun read(buf: ByteBuffer): List<AgentActivity> {
+        val len = buf.getInt()
+        return List<AgentActivity>(len) {
+            FfiConverterTypeAgentActivity.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentActivity>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentActivity.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentActivity>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentActivity.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAgentWorker: FfiConverterRustBuffer<List<AgentWorker>> {
+    override fun read(buf: ByteBuffer): List<AgentWorker> {
+        val len = buf.getInt()
+        return List<AgentWorker>(len) {
+            FfiConverterTypeAgentWorker.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AgentWorker>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAgentWorker.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AgentWorker>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAgentWorker.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeArtifact: FfiConverterRustBuffer<List<Artifact>> {
     override fun read(buf: ByteBuffer): List<Artifact> {
         val len = buf.getInt()
@@ -11766,6 +12571,34 @@ public object FfiConverterSequenceTypeConfigOption: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeConfigOption.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeGoalCheckpoint: FfiConverterRustBuffer<List<GoalCheckpoint>> {
+    override fun read(buf: ByteBuffer): List<GoalCheckpoint> {
+        val len = buf.getInt()
+        return List<GoalCheckpoint>(len) {
+            FfiConverterTypeGoalCheckpoint.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<GoalCheckpoint>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeGoalCheckpoint.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<GoalCheckpoint>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeGoalCheckpoint.write(it, buf)
         }
     }
 }

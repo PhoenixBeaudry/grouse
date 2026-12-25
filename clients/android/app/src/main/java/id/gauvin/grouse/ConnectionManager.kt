@@ -27,6 +27,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import uniffi.grouse_core.ActiveWork
+import uniffi.grouse_core.AgentTeam
+import uniffi.grouse_core.ForkListener
+import uniffi.grouse_core.InterruptedRun
+import uniffi.grouse_core.TimedGoal
 import uniffi.grouse_core.Artifact
 import uniffi.grouse_core.TimelineRow
 import uniffi.grouse_core.ConfigOption as CoreConfigOption
@@ -94,6 +98,24 @@ data class PendingPermission(
     val ownerLabel: String get() = requestOwnerLabel(owner, sessionId)
 }
 
+data class AgentQuestion(
+    val rationale: String,
+    val options: List<String>,
+    val workerId: String?,
+)
+
+internal fun nativeQuestion(schema: JsonObject): AgentQuestion? {
+    // The core copies this key exclusively from Goose's native ask_user metadata.
+    // Ordinary MCP enums stay closed choices, native suggestions always allow free text.
+    val ask = schema["askUser"] as? JsonObject ?: return null
+    val rationale = (ask["rationale"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        ?: return null
+    val options = (ask["options"] as? JsonArray).orEmpty().mapNotNull {
+        (it as? JsonPrimitive)?.contentOrNull?.takeIf { text -> text.isNotBlank() }
+    }
+    return AgentQuestion(rationale, options, (ask["workerId"] as? JsonPrimitive)?.contentOrNull)
+}
+
 data class PendingElicitation(
     val requestId: String,
     val event: AcpEvent.Elicitation,
@@ -102,8 +124,11 @@ data class PendingElicitation(
      *  for recipe parameters (opened from the catalog, not a chat) and for a
      *  server that did not scope its elicitation. */
     val sessionId: String = "",
+    val expiresAt: Long? = null,
+    val question: AgentQuestion? = null,
 ) {
     val ownerLabel: String get() = requestOwnerLabel(owner, sessionId)
+    fun expired(now: Long) = expiresAt != null && now >= expiresAt
 }
 
 /** Whether a pending server request should surface inline in the chat on screen
@@ -152,13 +177,13 @@ internal fun serverRequestId(raw: String?, prefix: String, sequence: Int): Strin
  *  owner is a wire label (`main`, `roam`, a peer nickname or `roam:<peer>`); the session id
  *  is shown when it is present so two chats on the same peer are distinguishable. Pure so
  *  the format can be tested without a core. */
-internal fun requestOwnerLabel(owner: String?, sessionId: String?): String {
+internal fun requestOwnerLabel(owner: String?, sessionId: String?, mainHost: String? = null): String {
     val o = owner?.trim().orEmpty()
     val sid = sessionId?.trim().orEmpty()
     val wire = when {
         o.isEmpty() -> if (sid.startsWith("roam:")) "roam peer" else ""
         o.equals("main", ignoreCase = true) || o.equals("local", ignoreCase = true) ||
-            o.equals("host", ignoreCase = true) -> "this device"
+            o.equals("host", ignoreCase = true) -> mainHost?.takeIf { it.isNotBlank() } ?: "this device"
         o.equals("roam", ignoreCase = true) || o.equals("peer", ignoreCase = true) ->
             sid.takeIf { it.startsWith("roam:") }
                 ?.let { ConnectionManager.Companion.ownerFromId(it).peer }
@@ -272,7 +297,7 @@ class ConnectionManager private constructor(context: Context) {
     // sent it into whichever session happened to be current at that instant. Send into a busy
     // chat, switch chats, and the reply streamed into the chat you switched to. It reproduced on
     // roam and ACP alike because the mixer was the queue, not the transport.
-    private data class PendingSend(
+    internal data class PendingSend(
         val text: String,
         val images: List<ImageBlock>,
         val files: List<FileBlock> = emptyList(),
@@ -282,7 +307,12 @@ class ConnectionManager private constructor(context: Context) {
          *  user row) or the turn ending. The row STAYS in the deque while this is set: a
          *  steer that never lands has to come back to the queue, not vanish with the text. */
         val steering: Boolean = false,
-    )
+        val held: Boolean = false,
+    ) {
+        fun canDrainInto(target: String?) = !held && sessionId == target
+        fun holdForReview(target: String) =
+            if (sessionId == target) copy(steering = false, held = true) else this
+    }
     private val pendingSends = ArrayDeque<PendingSend>()
     /** Source of `PendingSend.id`. Assigned in enqueue() so nothing else has to thread one. */
     private var sendSeq = 0L
@@ -297,6 +327,7 @@ class ConnectionManager private constructor(context: Context) {
         /** A steer was fired into the live turn and has not resolved yet — the card keeps
          *  saying so instead of disappearing at the tap (gh #54). */
         val steering: Boolean = false,
+        val held: Boolean = false,
     )
 
     /** THIS chat's parked messages, oldest first (what the cards above the composer render). */
@@ -312,7 +343,7 @@ class ConnectionManager private constructor(context: Context) {
     private fun publishQueue(sessionId: String? = currentSession.value) {
         queuedCount.value = queuedFor(sessionId)
         queuedSends.value = pendingSends.filter { it.sessionId == sessionId }
-            .map { QueuedSend(it.id, it.text, it.images.size + it.files.size, it.steering) }
+            .map { QueuedSend(it.id, it.text, it.images.size + it.files.size, it.steering, it.held) }
     }
     private fun enqueue(p: PendingSend) {
         pendingSends.add(p.copy(id = ++sendSeq))
@@ -321,12 +352,31 @@ class ConnectionManager private constructor(context: Context) {
     /** Pop the oldest prompt belonging to `sessionId`, leaving other chats' entries queued in
      *  order. `null` matches the no-session case (a send typed before any chat was bound). */
     private fun dequeueFor(sessionId: String?): PendingSend? {
-        val i = pendingSends.indexOfFirst { it.sessionId == sessionId }
+        val i = pendingSends.indexOfFirst { it.canDrainInto(sessionId) }
         if (i < 0) return null
         val p = pendingSends.removeAt(i)
         publishQueue()
         return p
     }
+    private fun holdQueueForReview(sessionId: String) {
+        for (i in pendingSends.indices) pendingSends[i] = pendingSends[i].holdForReview(sessionId)
+        publishQueue()
+    }
+
+    internal fun sendHeld(id: Long) {
+        val sid = currentSession.value ?: return
+        if (!permitted(AgentIntent.SEND) || !chatReady || busy.value ||
+            core.activeSessionId() != sid || core.turnInFlight(sid)) return
+        val index = pendingSends.indexOfFirst { it.id == id && it.sessionId == sid && it.held }
+        if (index < 0) return
+        val p = pendingSends.removeAt(index)
+        publishQueue()
+        busy.value = true
+        // This row's attachment previews were registered when it was first queued.
+        dispatch(p.text, p.images, p.files)
+        syncService()
+    }
+
     /** Drop one chat's parked prompts (Stop). Other chats' queues are untouched -- discarding
      *  them because you hit Stop in a different conversation loses input you never cancelled. */
     private fun clearQueueFor(sessionId: String?) {
@@ -771,6 +821,39 @@ class ConnectionManager private constructor(context: Context) {
             }
         }
     }, appContext.filesDir.absolutePath)
+    internal val goose = GooseSessionState()
+
+    init {
+        core.setForkListener(object : ForkListener {
+            override fun onGoal(sessionId: String, goal: TimedGoal?) {
+                main.post { goose.updateGoal(sessionId, goal) }
+            }
+
+            override fun onInterruptedRun(sessionId: String, interruption: InterruptedRun?) {
+                main.post {
+                    goose.updateInterruption(sessionId, interruption)
+                    if (interruption != null) holdQueueForReview(sessionId)
+                }
+            }
+
+            override fun onTeam(sessionId: String, workerId: String?, team: AgentTeam?, error: String?) {
+                main.post { goose.receive(TeamQuery(sessionId, workerId), team, error) }
+            }
+
+            override fun onWorkerControl(
+                sessionId: String, workerId: String, action: String, error: String?,
+            ) {
+                main.post {
+                    if (sessionId == currentSession.value) {
+                        if (error == null && action == "steer") goose.acknowledgeSteer(TeamQuery(sessionId, workerId))
+                        backgroundNotice.value = error ?: if (action == "cancel") "Stop requested" else "Guidance sent"
+                        goose.refreshTeam()
+                    }
+                }
+            }
+        })
+    }
+
     private val unstable = GrouseUnstable(object : GrouseUnstableListener {
         override fun onExport(data: String) { main.post { exportData.value = data } }
         // The owner + request id travel with the payload: (peer/wire, id, form). Keeping them
@@ -915,6 +998,38 @@ class ConnectionManager private constructor(context: Context) {
     val threadTimeline = mutableStateOf<List<TimelineRow>>(emptyList())
     /** Which area [threadTimeline] belongs to; a late answer for another area is dropped. */
     private var threadTimelineLabel: String? = null
+
+    internal val teamSnapshot get() = goose.snapshot(currentSession.value)
+    internal val runningAgents get() = teamSnapshot?.team?.workers?.count { it.isActive() }
+        ?: activity.value.count { it.running }
+
+    internal val chatReady get() = currentSession.value != null && wireUpForCurrentChat &&
+        !openPending.value && openFailed.value == null && !replayActive.value
+
+    internal fun requestTeam(query: TeamQuery): Boolean {
+        if (!permitted(AgentIntent.RELOAD) || !chatReady || currentSession.value != query.sessionId ||
+            !goose.begin(query)) return false
+        core.getTeam(query.sessionId, query.workerId)
+        return true
+    }
+
+    internal fun controlWorker(sessionId: String, workerId: String, instruction: String?) {
+        if (!permitted(AgentIntent.SEND) || !chatReady || sessionId != currentSession.value ||
+            teamSnapshot?.error != null || instruction?.isBlank() == true) return
+        val action = if (instruction == null) "cancel" else "steer"
+        core.controlWorker(sessionId, workerId, action, instruction)
+    }
+
+    internal fun goalCommand(sessionId: String, command: String) {
+        if (!chatReady || sessionId != currentSession.value || !permitted(AgentIntent.SEND) ||
+            core.activeSessionId() != sessionId) return
+        if (command == "/goal pause") {
+            // /goal pause only describes the goal. Pausing an active goal is an ACP cancel.
+            if (busy.value && goose.goal(sessionId)?.status == "running") cancel()
+        } else if (!busy.value && !core.turnInFlight(sessionId)) {
+            send(command)
+        }
+    }
 
     /** Re-read [activity]. Cheap (a local snapshot, no network), so callers do not batch. */
     fun refreshActivity() {
@@ -2014,7 +2129,9 @@ class ConnectionManager private constructor(context: Context) {
         cancelled: Boolean = false,
     ) {
         if (!permitted(AgentIntent.ANSWER_ELICITATION)) return
-        if (requestId.isBlank()) return
+        val pending = elicitations[requestId] ?: return
+        removeElicitation(requestId)
+        if (pending.expired(android.os.SystemClock.elapsedRealtime())) return
         io {
             if (recipeParams) {
                 // Recipe-params answers ride the same UI but a different wire shape:
@@ -2038,12 +2155,23 @@ class ConnectionManager private constructor(context: Context) {
                 }
             }
         }
-        elicitations.takeRequest(requestId)
+    }
+
+    private fun removeElicitation(requestId: String) {
+        if (elicitations.takeRequest(requestId)?.expiresAt != null &&
+            elicitations.values.none { it.expiresAt != null }) notifier.cancelQuestion()
+    }
+
+    private fun expireElicitations() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        elicitations.filterValues { it.expired(now) }.keys.forEach(::removeElicitation)
     }
 
     /** Delete a session outright (history gone server-side). Archive remains the soft option. */
     fun deleteSession(sessionId: String) {
+        if (!permitted(AgentIntent.SEND)) return
         core.deleteSession(sessionId)
+        goose.forget(sessionId)
         sessions.value = sessions.value.filterNot { it.sessionId == sessionId }   // optimistic
         if (sessionId == store.assistantSessionId) store.assistantSessionId = null
     }
@@ -3229,6 +3357,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         noteApp("app: lifecycle fg=$fg service=$serviceRunning wake=${wake.snapshot()}")
         if (fg) {
             notifier.cancelAlert()
+            notifier.cancelQuestion()
+            expireElicitations()
             // The core owns reconnect + remote-change resync while the PROCESS
             // is alive — but a backgrounded Android froze or killed us first,
             // and the core's backoff budget can be spent by the time we're
@@ -3438,7 +3568,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
      * service; an idle connection is not one (docs/NOTIFICATIONS.md).
      */
     private fun hasWorkToProtect(): Boolean =
-        inFlight.isNotEmpty() || pendingSends.any { it.sessionId != null }
+        inFlight.isNotEmpty() || pendingSends.any { it.sessionId != null && !it.held }
 
     /**
      * The ONE rule for the foreground service, so no call site can leave it (and its
@@ -3546,6 +3676,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             inFlight.remove(sid)
             activeRunIds.remove(sid)
         }
+        activeRunId = null
+        activeRunIdState.value = null
         busy.value = false
         turnInFlight = false   // wire is free again; without this the queue never drains
         turnInFlightSession = null
@@ -3712,7 +3844,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
 
     /** Compact the conversation history to reclaim context (goose /compact command). */
     fun compact() {
-        if (!permitted(AgentIntent.SEND)) return
+        if (!permitted(AgentIntent.SEND) || !chatReady || busy.value || compacting.value) return
         busy.value = true
         compacting.value = true   // client-initiated: don't wait for the server's own status echo
         compactionStatus.value = "Compacting…"
@@ -3766,6 +3898,19 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         streamingRowId.value = null
     }
 
+    // Server requests belong to the wire that delivered them. On rebind, Goose reissues
+    // unanswered requests with new responder IDs. A late tap must never answer the old one.
+    private fun clearWireRequests(peer: String?) {
+        goose.disconnected(peer)
+        permissions.filterValues { roamPeer(it.sessionId) == peer }.keys.forEach { permissions.remove(it) }
+        elicitations.filterValues { roamPeer(it.sessionId) == peer }.keys.forEach(::removeElicitation)
+    }
+
+    private fun clearRunRequests(sessionId: String) {
+        permissions.filterValues { it.sessionId == sessionId }.keys.forEach { permissions.remove(it) }
+        elicitations.filterValues { it.sessionId == sessionId }.keys.forEach(::removeElicitation)
+    }
+
     /** Answer the given approval request; null optionId denies (cancelled). */
     fun answerPermission(p: AcpEvent.Permission, optionId: String?) =
         answerPermission(p.toolCallId, optionId)
@@ -3775,7 +3920,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
      *  keeps the sheet queue in step with the core's own registry. */
     fun answerPermission(requestId: String, optionId: String?) {
         if (!permitted(AgentIntent.ANSWER_PERMISSION)) return
-        if (requestId.isBlank()) return
+        if (requestId !in permissions) return
         core.respondPermission(requestId,
             if (optionId != null) PermissionOutcome.Selected(optionId) else PermissionOutcome.Cancelled)
         permissions.takeRequest(requestId)
@@ -3816,6 +3961,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 status.value = "loading session…"
             }
             ConnectionStatus.Disconnected -> {
+                clearWireRequests(null)
                 live = false; connecting = false; online.value = false
                 replayActive.value = false
                 if (currentRoamPeer == null) endOpenWait()
@@ -3833,6 +3979,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 autoReconnectMain()
             }
             is ConnectionStatus.Error -> {
+                clearWireRequests(null)
                 live = false; connecting = false; online.value = false
                 replayActive.value = false
                 if (currentRoamPeer == null) endOpenWait()
@@ -4012,9 +4159,26 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // A queued prompt is not in the server history yet; the core echoes it
         // when it finally goes out, so the client must not add a row of its own
         // here (it would survive the echo and show the prompt twice).
-        // Send ONE queued prompt; RunEnded drains the rest. Firing the whole
-        // deque at once would interleave the prompts in the transcript and
-        // misattribute each reply — the exact failure the queue exists to prevent.
+        if (currentSession.value == sid) resumeQueue(sid)
+    }
+
+    private fun resumeQueue(sid: String) {
+        // Ready can mean we rejoined a server-owned turn. Only its RunEnded can drain
+        // this chat's queue. A fresh send now would compete with the running job.
+        when (readyAction(core.turnInFlight(sid), activeRunIds.containsKey(sid), goose.interruption(sid) != null)) {
+            ReadyAction.REJOIN -> {
+                inFlight.add(sid)
+                resetTurnRouting(sid)
+                return
+            }
+            ReadyAction.REVIEW -> {
+                holdQueueForReview(sid)
+                inFlight.remove(sid)
+                resetTurnRouting(sid)
+                return
+            }
+            ReadyAction.DRAIN -> if (!permitted(AgentIntent.SEND)) return
+        }
         dequeueFor(sid)?.let { p ->
             store.pendingPushSessionId = sid
             turnInFlight = true
@@ -4407,6 +4571,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
     private fun onCoreSessionOpened(sessionId: String) {
         mirrorCoreLog()
         if (!isShownSession(sessionId)) return
+        goose.refreshTeam()
         openFailed.value = null
         endOpenWait()
         if (!drainingHistory) {
@@ -4590,6 +4755,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // before the short release grace expires, so the CPU hold never lapses
         // between back-to-back turns.
         wake.releaseSession(sessionId, "run-ended")
+        clearRunRequests(sessionId)
         // Every completion clears ITS chat; only the chat on screen owns the
         // busy/compacting/run-id state the UI draws. Capture the run BEFORE the
         // map loses it: the live notification below must give the core a run id
@@ -4631,6 +4797,11 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // Drain ONE prompt queued in THIS chat. The queue is per chat, and the
         // core routes by session id, so a background chat's next turn can start
         // while another chat is on screen.
+        // A failed or interrupted turn may have partially completed external actions.
+        // Keep those follow-ups for review, including after a new turn starts.
+        if (stopReason == "error" || stopReason == "interrupted" || goose.interruption(sessionId) != null) {
+            holdQueueForReview(sessionId)
+        }
         val queued = dequeueFor(sessionId)
         if (queued != null) {
             inFlight.add(sessionId)
@@ -4759,6 +4930,9 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         noteApp("app: roam $label status=$st")
         mirrorCoreLog()
         roamStatus[label] = st
+        if (st == "disconnected" || st.startsWith("error") || st.startsWith("connecting: reconnect")) {
+            clearWireRequests(label)
+        }
         // A terminal event means the dial/pair settled; the timeout watchdog (if armed) is moot.
         // So is the core's supervised reconnect — the supervisor owns that retry window.
         if (st == "ready" || st == "disconnected" || st.startsWith("error") ||
@@ -4779,15 +4953,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 val sid = currentSession.value
                 if (currentRoamPeer == label && sid != null &&
                     core.activeSessionId() == sid) {
-                    if (!turnInFlight) {
-                        dequeueFor(sid)?.let { p ->
-                            store.pendingPushSessionId = sid
-                            turnInFlight = true
-                            turnInFlightSession = sid
-                            busy.value = true
-                            sendPromptBlocks(p.text, p.images, p.files, expect = sid)
-                        }
-                    }
+                    resumeQueue(sid)
                 }
             }
             st == "disconnected" -> {
@@ -4893,7 +5059,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             // nothing until a refresh reset the turn state). The core is the
             // authority: if it holds no turn for this chat and nothing is parked,
             // release it here.
-            if (sessionId == currentSession.value && busy.value && queuedFor(sessionId) == 0 &&
+            if (sessionId == currentSession.value && busy.value &&
+                pendingSends.none { it.canDrainInto(sessionId) } &&
                 !runCatching { core.turnInFlight(sessionId) }.getOrDefault(false)
             ) {
                 noteApp("app: released a turn the core does not hold")
@@ -4905,6 +5072,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             }
             return
         }
+        goose.updateInterruption(sessionId, null)
         activeRunIds[sessionId] = runId
         inFlight.add(sessionId)
         if (sessionId == currentSession.value) {
@@ -5221,16 +5389,22 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             ?.takeIf { it.isNotBlank() } ?: "Input requested"
         // requestKey is now the SERVER's id: it keys both the queue and the sheet's saved
         // form state, so a redelivery cannot create a second sheet for the same request.
-        elicitations.enqueueRequest(id, PendingElicitation(
+        val remaining = (schema["elicitationRemainingMs"] as? JsonPrimitive)?.longOrNull
+        if (remaining != null && remaining <= 0L) return
+        val row = PendingElicitation(
             requestId = id,
-            event = AcpEvent.Elicitation(
-                id,
-                schemaMessage,
-                schemaTitle,
-                fields),
+            event = AcpEvent.Elicitation(id, schemaMessage, schemaTitle, fields),
             owner = owner,
             sessionId = sessionId,
-        ))
+            expiresAt = remaining?.let { android.os.SystemClock.elapsedRealtime() + it },
+            question = nativeQuestion(schema),
+        )
+        if (elicitations.enqueueRequest(id, row) && remaining != null) {
+            if (!appForeground) notifier.postQuestion(remaining)
+            // Handler delays pause during deep sleep. Recheck the monotonic deadline on
+            // foreground return and before answering as well as when the timer fires.
+            main.postDelayed({ expireElicitations() }, remaining)
+        }
     }
 
     /** A recipe with declared parameters, started via _meta.recipeId. Rendered through the
@@ -5330,6 +5504,10 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // its turns and still delivers their RunEnded. Clearing there wiped the in-flight
         // set, run ids and wake owners of every chat — roam peers included — on every
         // open (gh#111).
+        if (lastConfig != null && lastConfig != base) {
+            clearWireRequests(null)
+            goose.forgetMainServer()
+        }
         if (!attachOnly && !canReuseLive) clearTurnState()
         if (!canReuseLive) {
             live = false; connecting = true; online.value = false

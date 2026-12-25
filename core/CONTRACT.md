@@ -64,7 +64,7 @@ pub struct ServerConfig {
     pub secret_key: String,    // X-Secret-Key
     pub use_tls: bool,
     pub accept_invalid_certs: bool,  // true -> historical trust-all; false (default) -> WebPKI + hostname verify
-    pub ca_cert_pem: Option<String>, // PEM CA(s) added to the verifier trust store (ignored when trust-all)
+    pub ca_cert_pem: Option<String>, // optional PEM CA roots or sha256/ pin over the DER leaf (ignored when trust-all)
     pub cwd: String,           // absolute, must exist in the goose container
     pub auto_connect: bool,
     pub client_id: String,     // _meta.client, e.g. "grouse-desktop" | "grouse" | "grouse-cli"
@@ -783,6 +783,28 @@ hard daily cap is not a level: it is a stop-loss, and a test pins that it never 
   worth more than any single ranking.
 
 ---
+
+### Phoenix Android session extensions
+
+Install an optional `ForkListener` once with `Core.set_fork_listener` before connecting.
+It is separate from the existing ABI 32 callback table. The optional C entry points
+`grouse_set_fork_listener`, `grouse_get_team` and `grouse_control_worker` mirror the
+UniFFI intents. The C subscription emits a borrowed JSON event with an `event` name
+and `sessionId` on the worker thread.
+
+| Intent or event | Semantics |
+|---|---|
+| `get_team(session_id, worker_id?)` | Query `_goose/unstable/session/team` on the displayed session's owner. A selection requests its bounded activity feed. |
+| `on_team(session_id, worker_id?, team?, error?)` | A successful snapshot includes workers, activity and the truncation flag. Two null result fields mean method unavailable. Errors remain distinguishable from an empty team. |
+| `control_worker(session_id, worker_id, action, instruction?)` | Send `steer` with nonblank text or `cancel` without text to `_goose/unstable/session/team/control`. The server checks membership and allowed actions. |
+| `on_worker_control(session_id, worker_id, action, error?)` | A null error acknowledges the request. Refresh the server snapshot to see the outcome. |
+| `on_goal(session_id, goal?)` and `on_interrupted_run(session_id, interruption?)` | The load snapshot and live session updates carry `_meta.goose` state. An absent field in a patch preserves existing state. An explicit null clears it. |
+
+Interactive HTTP prompts and foreground loads opt into `_meta.gooseKeepAlive`.
+Use normal session prompts for goal commands. The server owns the timer, subagents,
+model selection, compaction and restart diagnosis. Elicitation metadata is projected
+into the native form with the question, requester, suggested choices and remaining
+time. The core scopes answer keys to the wire and expires stale responders.
 
 ## 4. Session lifecycle (owned by the core)
 

@@ -906,6 +906,45 @@ impl GrouseUnstable {
         }
     }
 
+    // ACP puts the question outside requestedSchema. Preserve it on the native
+    // form along with the requester and the remaining time on a re-delivery.
+    fn form_schema(params: &Value) -> Value {
+        let mut schema = params.get("requestedSchema").cloned().unwrap_or(Value::Null);
+        let Some(fields) = schema.as_object_mut() else { return schema };
+        let goose = &params["_meta"]["goose"];
+        fields.remove("askUser");
+        fields.remove("elicitationRemainingMs");
+        if let Some(ask) = goose["askUser"].as_object() {
+            let mut context = serde_json::Map::new();
+            for key in ["requester", "workerId", "rationale", "options", "recommended", "question"] {
+                if let Some(value) = ask.get(key) {
+                    context.insert(key.to_owned(), value.clone());
+                }
+            }
+            fields.insert("askUser".into(), Value::Object(context));
+        }
+        if let Some(ms) = goose["elicitationRemainingMs"].as_u64() {
+            fields.insert("elicitationRemainingMs".into(), json!(ms));
+        }
+        let nonempty = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+        if nonempty(&goose["elicitationRequester"]) {
+            let requester = goose["elicitationRequester"].as_str().unwrap_or_default();
+            let title = fields.get("title").and_then(Value::as_str).unwrap_or("Input requested");
+            fields.insert("title".into(), json!(format!("{title} · {requester}")));
+        }
+        if nonempty(&params["message"]) {
+            let question = params["message"].as_str().unwrap_or_default();
+            let description = fields.get("description").and_then(Value::as_str).unwrap_or("");
+            let message = if description.is_empty() || description == question {
+                question.to_owned()
+            } else {
+                format!("{question}\n\n{description}")
+            };
+            fields.insert("description".into(), json!(message));
+        }
+        schema
+    }
+
     /// Fan out a server→client request to the listener: recipe-params and
     /// elicitation ride the raw JSON so the UI can render a form (CONTRACT §5).
     /// Both the owning wire and the reply key go with it — the client must
@@ -923,7 +962,7 @@ impl GrouseUnstable {
                 listener.on_recipe_params(owner, request_id, parameters.to_string());
             }
             "elicitation/create" => {
-                let schema = params.get("requestedSchema").cloned().unwrap_or(Value::Null);
+                let schema = Self::form_schema(&params);
                 let session_id = Self::elicitation_session_id(&owner, &params);
                 listener.on_elicitation(owner, request_id, schema.to_string(), session_id);
             }
@@ -2924,6 +2963,20 @@ mod tests {
             )],
             "the form, its asking wire and its reply key all ride on_recipe_params"
         );
+    }
+
+    #[test]
+    fn worker_question_and_deadline_reach_the_native_form() {
+        let schema = GrouseUnstable::form_schema(&json!({
+            "message": "Which project?",
+            "requestedSchema": {"title": "Choose", "properties": {"answer":{"type":"string"}}},
+            "_meta": {"goose": {"elicitationRequester": "Review", "elicitationRemainingMs": 1234, "askUser": {"options":["One","Two"], "private":"omit"}}}
+        }));
+        assert_eq!(schema["title"], "Choose · Review");
+        assert_eq!(schema["description"], "Which project?");
+        assert_eq!(schema["elicitationRemainingMs"], 1234);
+        assert_eq!(schema["askUser"], json!({"options":["One","Two"]}));
+        assert_eq!(schema["properties"]["answer"]["type"], "string");
     }
 
     #[test]

@@ -245,6 +245,8 @@ internal fun ChatComposer(
                                     canSteer = steerable && q.attachments == 0,
                                     offline = offline,
                                     onSteer = { cm.steerQueued(q.id) },
+                                    canSendHeld = cm.chatReady && !cm.busy.value,
+                                    onSendHeld = { cm.sendHeld(q.id) },
                                     onCancel = { cm.cancelQueued(q.id) },
                                 )
                             }
@@ -361,13 +363,15 @@ internal fun ChatComposer(
                             // switchable without opening the Tune panel. Opens the full-width
                             // source/model/effort sheet.
                             val modelOpt = cm.config.value.firstOrNull { it.id == "model" }
-                            // `weight(fill = false)`: takes the slack when there is any,
-                            // and SHRINKS (ellipsising its label) when there is not — so no
-                            // future control in this row can push the send button off the
-                            // edge the way the old Plan chip did.
-                            ModelPill(modelOpt, cm.knownModels.value, cm::setOption,
-                                onOpenSheet = { onShowModelSheet() },
-                                modifier = Modifier.weight(1f, fill = false))
+                            val goal = cm.goose.goal(cm.currentSession.value)
+                            val offerTimer = cm.chatReady && cm.teamSnapshot?.team != null && !cm.busy.value &&
+                                (goal == null || goal.status == "completed")
+                            // Keep stop/send in reach at narrow widths. Only the model label
+                            // gives up space, and presets shrink to an icon alongside the timer.
+                            Box(Modifier.weight(1f)) {
+                                ModelPill(modelOpt, cm.knownModels.value, cm::setOption,
+                                    onOpenSheet = { onShowModelSheet() })
+                            }
                             if (cm.recipes.value.isNotEmpty()) {
                                 Spacer(Modifier.width(6.dp))
                                 Surface(
@@ -375,11 +379,18 @@ internal fun ChatComposer(
                                     color = MaterialTheme.colorScheme.surface,
                                     modifier = Modifier.clickable { showPresets = true },
                                 ) {
-                                    Text("Presets", modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                        style = MaterialTheme.typography.labelMedium)
+                                    if (offerTimer) {
+                                        Icon(Icons.Filled.FactCheck, contentDescription = "Presets",
+                                            modifier = Modifier.padding(8.dp).size(18.dp))
+                                    } else {
+                                        Text("Presets", modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
-                            Spacer(Modifier.weight(1f))
+                            if (offerTimer) {
+                                TimedGoalMenu { duration -> onInputChange(timedGoalDraft(input, duration)) }
+                            }
                             // Conversation mode: one tap in, one tap out. A plain Box, not a
                             // Button — a Button's own clickable consumes the press (and a
                             // pointerInput nested inside one silently no-ops; the first cut did).

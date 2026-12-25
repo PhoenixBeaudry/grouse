@@ -37,6 +37,14 @@ pub(crate) fn first_tail(suppress: bool, merge: bool) -> usize {
     }
 }
 
+/// An HTTP open transfers a running turn's stream, decisions and cancellation
+/// right to this connection. Background reads must leave the owner untouched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReplayIntent {
+    Attach,
+    Observe,
+}
+
 /// What one `session/load` owes: the two paint gates and the size of the window
 /// it asks the wire for. Grouped because they are read as one decision — a
 /// caller that sets `suppress` but a full `tail` (or the reverse) is a bug, and
@@ -122,9 +130,20 @@ pub(crate) async fn verified_ask(
         return ask;
     }
     let params = json!({ "sessionId": endpoint.wire_id(key) });
-    let probed = request(endpoint, "_goose/unstable/session/info", params)
+    let reply = request(endpoint, "_goose/unstable/session/info", params)
         .await
-        .ok()
+        .ok();
+    // The fork replays an unfinished reply on rebind. It is absent from the
+    // persisted count, so the same count can still mean new text.
+    if reply
+        .as_ref()
+        .and_then(|reply| reply.get("session"))
+        .and_then(declared_run_in_info)
+        .is_some_and(|id| !id.is_empty())
+    {
+        return ReplayAsk::for_mode(false, true);
+    }
+    let probed = reply
         .and_then(|reply| reply.pointer("/session/_meta/messageCount").and_then(Value::as_i64))
         .map(freshness_token)
         .filter(|token| !token.is_empty());
@@ -352,7 +371,7 @@ pub(crate) async fn load_with_plan(
     if ask.suppress != plan.suppress || ask.merge != plan.merge {
         apply_paint_decision(store, plan, ask.suppress, ask.merge);
     }
-    replay_held(endpoint, host, store, key, cwd, ask).await
+    replay_held(endpoint, host, store, key, cwd, ask, ReplayIntent::Observe).await
 }
 
 /// The `session/load` replay lifecycle after the paint — one implementation for
@@ -383,11 +402,10 @@ pub(crate) async fn replay_session(
     store: &crate::transcript::TranscriptStore,
     key: &str,
     cwd: &str,
-    suppress: bool,
-    merge: bool,
+    mut ask: ReplayAsk,
+    intent: ReplayIntent,
 ) -> Result<Value, AcpError> {
     let _load = store.begin_load().await;
-    let mut ask = ReplayAsk::for_mode(suppress, merge);
     // Cold resume used to take the plan's "fresh cache" word for it and drop the
     // replay, so messages another client wrote while the app was closed were
     // silently missing. Use the SAME verification as every other load. The one
@@ -399,7 +417,7 @@ pub(crate) async fn replay_session(
     if !(ask.suppress && host.turn_in_flight(key)) {
         ask = verified_ask(endpoint, host, key, ask).await;
     }
-    replay_held(endpoint, host, store, key, cwd, ask).await
+    replay_held(endpoint, host, store, key, cwd, ask, intent).await
 }
 
 /// [`replay_session`]'s body, for callers already holding the load slot.
@@ -464,6 +482,7 @@ async fn replay_held(
     key: &str,
     cwd: &str,
     ask: ReplayAsk,
+    intent: ReplayIntent,
 ) -> Result<Value, AcpError> {
     let ReplayAsk {
         suppress,
@@ -514,7 +533,7 @@ async fn replay_held(
         holds: true,
         merge,
     };
-    let reply = load_request(endpoint, key, cwd, tail).await;
+    let reply = load_request(endpoint, key, cwd, tail, intent).await;
     let reply = match reply {
         Ok(reply) => reply,
         // The rows on screen are still the cache paint, which is what the client
@@ -574,6 +593,18 @@ async fn replay_held(
     // rebuild was still running — then the screen changed after "loading" was over.
     guard.ends = false;
     host.end_replay(key);
+    if let Some(mut goose) = reply
+        .pointer("/_meta/goose")
+        .filter(|g| g.is_object())
+        .cloned()
+    {
+        // A load carries a complete snapshot, unlike a progress notification.
+        // The fork omits a resolved interruption, so retire any previous report.
+        if goose.get("goal").is_some() && goose.get("interruptedRun").is_none() {
+            goose["interruptedRun"] = Value::Null;
+        }
+        host.goose_metadata(key, &goose);
+    }
     Ok(reply)
 }
 

@@ -155,11 +155,8 @@ impl Core {
             state.reconnect_gen += 1;
             Vec::new()
         } else {
-            // A main-wire drop kills ITS turns; a roam peer's turn is a
-            // different connection and must survive this. Do NOT remove the
-            // keys here: `turn_lost` is the one helper that ends a lost turn
-            // everywhere (roam uses it too) — it releases `in_flight`, marks
-            // the store incomplete, seals/saves it and emits `run_ended`.
+            // Only the main wire was lost. Keep acknowledged HTTP runs
+            // pending until their server can tell us whether they survived.
             state
                 .in_flight
                 .iter()
@@ -168,7 +165,10 @@ impl Core {
                 .collect()
         };
         drop(state);
-        self.turns_lost(lost);
+        self.turns_lost(
+            lost.into_iter()
+                .filter(|key| !self.follow_disconnected_run(key)),
+        );
         if matches!(status, ConnectionStatus::Ready) {
             // A session/load replay just finished — fresh-cache opens, resume
             // after reconnect, and in-place resync all land here with the full
@@ -231,6 +231,17 @@ impl Core {
         }
     }
 
+    /// Superseded wires can still complete a pending waiter after a new
+    /// connection has rebound the same id.
+    pub(crate) fn current_owner(
+        &self,
+        key: &str,
+        owner: &Arc<dyn crate::session::ChatEndpoint>,
+    ) -> bool {
+        self.owner_for(key)
+            .is_some_and(|current| Arc::ptr_eq(&current, owner))
+    }
+
     /// `session/info` probe for the active session: record its updatedAt (the
     /// cache-freshness comparison) and refresh the per-session resync baseline
     /// so our own just-completed change does not read as a remote one. Does not
@@ -258,6 +269,9 @@ impl Core {
                     .await
                     .ok()
                     .and_then(|reply| reply.get("session").cloned());
+            if !core.current_owner(&key, &owner) {
+                return;
+            }
             // The same probe carries the run (goose 1.62, `_meta.goose.activeRunId`).
             // A probe may START a run it finds — opening a chat whose turn is running on
             // another device must leave this client able to steer and stop it, and must not

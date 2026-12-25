@@ -39,7 +39,7 @@ impl RoamPeer {
             .lock()
             .pending_permission
             .insert(request.tool_call_id.clone(), responder);
-        let key = self.active_session_id().unwrap_or_default();
+        let key = self.host.display_id(&req.session_id.to_string());
         self.host.permission(&key, request);
     }
 
@@ -55,6 +55,7 @@ impl RoamPeer {
             kind: "roam".into(),
             label: self.label().to_string(),
         };
+        let scope = self.inner.lock().request_scope.clone();
         match method {
             "_goose/unstable/session/recipe/request-params" => {
                 crate::spine::park_server_request_on(
@@ -62,6 +63,7 @@ impl RoamPeer {
                     method,
                     params,
                     owner,
+                    scope,
                     responder,
                 );
             }
@@ -71,6 +73,7 @@ impl RoamPeer {
                     method,
                     params,
                     owner,
+                    scope,
                     responder,
                 );
             }

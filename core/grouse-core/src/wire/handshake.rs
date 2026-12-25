@@ -8,6 +8,14 @@
 use super::*;
 
 impl Conn {
+    fn replay_intent(&self, key: &str) -> crate::session::ReplayIntent {
+        if self.inner.hub.is_displayed(key) {
+            crate::session::ReplayIntent::Attach
+        } else {
+            crate::session::ReplayIntent::Observe
+        }
+    }
+
     pub(crate) async fn handshake(&self, cx: ConnectionTo<Agent>) -> Result<(), AcpError> {
         if self.is_closing() {
             return Err(Self::cancelled_error());
@@ -68,8 +76,8 @@ impl Conn {
                         &store,
                         &replay_key,
                         &cwd,
-                        suppress_replay,
-                        merge_replay,
+                        crate::session::ReplayAsk::for_mode(suppress_replay, merge_replay),
+                        self.replay_intent(&replay_key),
                     ))
                     .await;
                 let reply = match replay {
@@ -323,8 +331,8 @@ impl Conn {
             &store,
             &replay_key,
             &cwd,
-            suppress_replay,
-            merge_replay,
+            crate::session::ReplayAsk::for_mode(suppress_replay, merge_replay),
+            self.replay_intent(&replay_key),
         )
         .await;
         // Disarm the replay gates for the NEXT load: a fresh-cache open arms

@@ -294,6 +294,40 @@ core's (`Core::save_cache_for`: an incomplete store is written with an EMPTY
 stamp, a settled one with its message-count token; a peer reaches it through `DispatchHost::cache_session`), and
 the paint policy is `session::plan_paint` for both.
 
+## HTTP run ownership and recovery
+
+Only the main WebSocket opts into Phoenix Goose's server-owned turns. An
+interactive prompt uses `interactive_prompt_params` to set
+`_meta.gooseKeepAlive`. The displayed chat's open or resume uses
+`ReplayIntent::Attach` to request the same flag on `session/load` together
+with `replayTail`. An attach transfers live updates, pending decisions and the
+right to stop or steer the run to that client. Hidden sessions, automatic
+advisor turns, history pages, remote-change refreshes, polling and roam use
+ordinary ACP requests. A server that ignores the flag remains usable.
+
+A lost HTTP waiter leaves an acknowledged run busy. `followed_run` watches its
+server id while the connection recovers. Rebinding replays the transcript
+including any partial response. A cache with the same message count still
+needs that tail when `session/info` reports a live id. The fork announces
+`activeRunId` before the load reply, so polling stops and queued sends remain
+parked before Ready. A null id ends the run. A missing id says nothing. If
+the server only reports ids through `session/info`, the polling path merges
+the final persisted rows before releasing the turn. Reconnect never resends a
+prompt or sends a cancellation.
+
+`DispatchHost::goose_metadata` handles `_meta.goose` on both transports.
+Notifications are patches. A fork load includes `goal` even when null and
+omits `interruptedRun` when there is no crash report. The session layer turns
+that omission into an explicit clear. A matching interruption releases the
+busy state and holds queued prompts for a deliberate user turn. The server
+decides whether the cause was an out-of-memory kill or a different restart.
+
+A `RequestScope` belongs to one transport lifetime. Disconnect drops its
+parked decisions. Fork questions use the server's session and elicitation ids
+to suppress duplicate requests on that wire. A replacement wire receives a
+fresh answer key. The server's remaining time bounds both the responder and
+the UI. The core checks expiry again when consuming an answer.
+
 ## Event fan-out rules (who emits what)
 
 - Transcript content → the session's `TranscriptStore` emits
@@ -312,7 +346,7 @@ the paint policy is `session::plan_paint` for both.
 - Permission/recipe-params/elicitation server requests → `CoreListener`
   events; the UI answers via `respond_*` intents (see CONTRACT §5). The peer
   registers the same handler table (`session::ClientHandlers`) and parks
-  responders through the same `spine::park_server_request` seam.
+  responders through the same `spine::park_server_request_on` seam.
 - A FAILED open/resume → `on_session_open_failed(session_id, message)`
   (`lib.rs` `open_session_inner` for "no config"; `spine.rs`'s Resume arm and
   `live_load_session_async` for a rejected `session/load`, relayed through

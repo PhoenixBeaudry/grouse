@@ -34,6 +34,9 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use tokio_rustls::TlsConnector;
 
+#[path = "transport_pin.rs"]
+mod pin;
+
 /// A WebSocket transport for a goosed ACP server.
 ///
 /// Constructed from a [`crate::ServerConfig`]; the state machine hands this to
@@ -110,7 +113,12 @@ impl WsTransport {
         if self.accept_invalid_certs {
             return Ok(trust_all_connector());
         }
-        verified_connector(self.ca_cert_pem.as_deref())
+        match self.ca_cert_pem.as_deref().map(str::trim) {
+            Some(value) if !value.is_empty() && !value.starts_with("-----BEGIN CERTIFICATE-----") => {
+                pin::connector(value)
+            }
+            pem => verified_connector(pem),
+        }
     }
 
     /// Connect and drive the WebSocket against the SDK channel.

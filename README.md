@@ -3,6 +3,8 @@
 
 # grouse
 
+**Android fork** — See the [Grouse Phoenix guide](docs/GOOSE_ANDROID.md) for installation, verified TLS, live agents, timed goals and remote run recovery.
+
 Native chat clients for a self-hosted [goose](https://github.com/aaif-goose/goose)
 agent.
 

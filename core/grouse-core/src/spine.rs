@@ -80,7 +80,7 @@ pub(crate) use responders::{
     dispatch_custom_notification, install_alert_hook,
     park_server_request_on, register_permission_answer, register_permission_answer_for,
     request_id_from_params, respond_permission, unregister_permission_answer,
-    unregister_permission_answer_owned, ParkedPermission, PermissionAnswer, PermissionReject,
+    unregister_permission_answer_owned, ParkedPermission, PermissionAnswer, PermissionReject, RequestScope,
 };
 use responders::notify_listeners;
 #[allow(unused_imports)]
@@ -308,6 +308,7 @@ struct ConnInner {
     /// The same ids in the global owner registry, so shutdown can unregister
     /// them all (a dead wire must never keep a prompt the UI can answer).
     permission_ids: Mutex<HashSet<String>>,
+    request_scope: RequestScope,
 }
 
 /// The live connection. Owned by the core; slices reach it through
@@ -364,6 +365,7 @@ impl Conn {
                 on_ended: Mutex::new(None),
                 permission: Mutex::new(HashMap::new()),
                 permission_ids: Mutex::new(HashSet::new()),
+                request_scope: RequestScope::default(),
             }),
         });
         (conn, ready_rx)

@@ -36,7 +36,25 @@ impl PendingRequest {
     }
 }
 
+/// One identity per transport lifetime, distinct even when two handshakes
+/// overlap for the same server or a peer reconnects under the same label.
+#[derive(Clone, Default)]
+pub(crate) struct RequestScope(Arc<AtomicBool>);
+
+impl RequestScope {
+    pub(crate) fn close(&self) {
+        self.0.store(true, Ordering::Release);
+        parked()
+            .lock()
+            .retain(|_, form| !Arc::ptr_eq(&form.scope.0, &self.0));
+    }
+}
+
 struct ParkedRequest {
+    scope: RequestScope,
+    sequence: u64,
+    question: Option<(String, String)>,
+    expires: Option<std::time::Instant>,
     /// Which wire asked. Carried to the listener so the UI never assumes the
     /// form on screen belongs to the chat currently displayed.
     owner: SessionOwner,
@@ -93,10 +111,17 @@ pub(crate) fn request_id_from_params(kind: PendingRequest, params: &Value, owner
 /// Answer exactly one parked server request. An unknown or already-used id
 /// returns `false` and leaves every other responder untouched.
 pub fn answer_request(kind: PendingRequest, request_id: &str, result: Value) -> bool {
-    match parked().lock().remove(&(kind, request_id.to_string())) {
-        Some(ParkedRequest { responder, .. }) => responder.respond(result).is_ok(),
-        None => false,
+    let Some(form) = parked().lock().remove(&(kind, request_id.to_string())) else {
+        return false;
+    };
+    if form.scope.0.load(Ordering::Acquire)
+        || form
+            .expires
+            .is_some_and(|deadline| deadline <= std::time::Instant::now())
+    {
+        return false;
     }
+    form.responder.respond(result).is_ok()
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +392,9 @@ impl Conn {
             let _ = responder.respond_with_error(Self::cancelled_error());
             return;
         }
-        let display_id = self.inner.session_id.lock().clone().unwrap_or_default();
+        // The wire multiplexes chats. A background run can ask while the
+        // user is reading a different chat on this connection.
+        let display_id = req.session_id.to_string();
         let request = crate::session::permission_request(&req).on_chat(&display_id, "main");
         let tool_call_id = request.tool_call_id.clone();
         let cell: ParkedPermission = Arc::new(Mutex::new(Some(responder)));
@@ -392,7 +419,11 @@ impl Conn {
         }
         self.inner.permission.lock().insert(tool_call_id.clone(), cell);
         self.inner.permission_ids.lock().insert(tool_call_id);
-        self.inner.listener.on_permission_request(request);
+        if self.inner.host.is_summarizer(&display_id) {
+            self.inner.host.permission(&display_id, request);
+        } else {
+            self.inner.listener.on_permission_request(request);
+        }
     }
 
     pub(crate) fn on_server_request(&self, method: &str, params: &Value, responder: Responder<Value>) {
@@ -426,6 +457,7 @@ impl Conn {
             method,
             params,
             SessionOwner { kind: "main".into(), label: String::new() },
+            self.inner.request_scope.clone(),
             responder,
         );
     }
@@ -439,6 +471,7 @@ pub(crate) fn park_server_request_on(
     method: &str,
     params: &Value,
     owner: SessionOwner,
+    scope: RequestScope,
     responder: Responder<Value>,
 ) -> String {
     let listeners = server_request_listeners();
@@ -471,15 +504,77 @@ pub(crate) fn park_server_request_on(
         }
         return String::new();
     }
-    let request_id = request_id_from_params(kind, params, &owner);
-    let previous = parked().lock().insert(
-        (kind, request_id.clone()),
-        ParkedRequest { owner: owner.clone(), responder },
+    // Goose can reissue a question while moving a run between devices.
+    // Deduplicate by its server identity on this wire, but mint a fresh UI
+    // answer key on every replacement wire, even if the server reused an id.
+    let question = params
+        .pointer("/_meta/goose/elicitationId")
+        .and_then(Value::as_str)
+        .filter(|id| kind == PendingRequest::Elicitation && !id.is_empty())
+        .zip(params.get("sessionId").and_then(Value::as_str))
+        .map(|(id, session)| (session.to_owned(), id.to_owned()));
+    let request_id = request_id_from_params(
+        kind,
+        if question.is_some() {
+            &Value::Null
+        } else {
+            params
+        },
+        &owner,
     );
+    let sequence = NEXT_REQUEST_SEQ.fetch_add(1, Ordering::Relaxed);
+    let expires = params
+        .pointer("/_meta/goose/elicitationRemainingMs")
+        .and_then(Value::as_u64)
+        .and_then(|ms| std::time::Instant::now().checked_add(std::time::Duration::from_millis(ms)));
+    let previous = {
+        let mut forms = parked().lock();
+        if scope.0.load(Ordering::Acquire)
+            || expires.is_some_and(|deadline| deadline <= std::time::Instant::now())
+        {
+            return String::new();
+        }
+        if question.is_some()
+            && forms
+                .values()
+                .any(|form| Arc::ptr_eq(&scope.0, &form.scope.0) && form.question == question)
+        {
+            return String::new();
+        }
+        forms.insert(
+            (kind, request_id.clone()),
+            ParkedRequest {
+                owner: owner.clone(),
+                scope: scope.clone(),
+                question,
+                sequence,
+                expires,
+                responder,
+            },
+        )
+    };
+    if let Some(deadline) = expires {
+        let key = (kind, request_id.clone());
+        crate::roam::runtime().spawn(async move {
+            tokio::time::sleep_until(deadline.into()).await;
+            let mut forms = parked().lock();
+            if forms
+                .get(&key)
+                .is_some_and(|form| form.sequence == sequence)
+            {
+                forms.remove(&key);
+            }
+        });
+    }
     // The server can repeat a request id. Supersede only the SAME key (family
     // + id); a different id keeps its own responder, so a form answered late
     // can no longer reply to whichever request happened to arrive last.
-    if let Some(ParkedRequest { owner: previous_owner, responder: previous_responder }) = previous {
+    if let Some(ParkedRequest {
+        owner: previous_owner,
+        responder: previous_responder,
+        ..
+    }) = previous
+    {
         let _ = previous_responder.respond_with_error(
             AcpError::internal_error()
                 .data(format!("superseded by a newer {} request", kind.label())),
@@ -489,6 +584,9 @@ pub(crate) fn park_server_request_on(
             kind.label(),
             previous_owner.kind
         ));
+    }
+    if scope.0.load(Ordering::Acquire) {
+        return String::new();
     }
     for f in listeners {
         f(method, owner.clone(), request_id.clone(), params.clone());

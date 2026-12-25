@@ -1,7 +1,7 @@
 //! The client-visible surface, as DATA — the input to the parity ratchet
 //! (`docs/PARITY.md`, `scripts/check-parity.py`).
 //!
-//! Everything listed here crosses the core boundary into BOTH clients: a record
+//! The inventory covers shared and opt-in client surfaces, including a record
 //! field a client reads off `Item`, a variant of the transcript stream it must
 //! render, a callback it must answer. The Rust compiler cannot check the other
 //! side of that boundary — Kotlin reads these as uniffi records, QML as JSON —
@@ -24,16 +24,14 @@
 //!    source. An `excluded:` needs a reason and moves a pinned counter, so
 //!    opting a client out is a visible act in a diff rather than an omission.
 //!
-//! `LISTENER_EVENTS` is the one hand-kept list: the `CoreListener` trait gives
-//! every callback a default body, so an added `fn on_*` compiles fine without
-//! this module noticing. The checker therefore parses both `CoreListener` and
-//! `GrouseUnstableListener` out of `lib.rs` and refuses to run if either's
-//! signatures disagree with the hand-kept lists, which closes that hole.
+//! The checker parses `CoreListener` and `GrouseUnstableListener` to verify the
+//! signature lists below. The optional `ForkListener` uses a compile-time
+//! implementation and a test matching its callback names to the ledger.
 //!
 //! Ids are the ledger's primary keys: append, never renumber.
 
-/// A struct whose fields both clients render, with a compile-time completeness
-/// guard. Emits `PRE.id`, `PRE.field`, … in declaration order.
+/// A client-visible struct with a compile-time completeness guard.
+/// Emits `PRE.id`, `PRE.field`, … in declaration order.
 macro_rules! record_surface {
     ($ty:ident, $name:ident, $prefix:literal : $($field:ident),+ $(,)?) => {
         pub static $name: &[&str] = &[$(concat!($prefix, ".", stringify!($field))),+];
@@ -51,10 +49,13 @@ macro_rules! record_surface {
 }
 
 use crate::attachments::{FileEvent, UploadedFile};
+use crate::fork::{
+    AgentActivity, AgentTeam, AgentWorker, ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal,
+};
 use crate::{
-    AdvisorNote, ActiveWork, Artifact, ConfigChoice, ConfigOption, Item, ItemKind, PermissionOption,
-    PermissionRequest, ProjectSummary, PromptBlock, SessionOwner, SessionSummary, SlashCommand,
-    SubagentStep, ToolCall, TranscriptOp,
+    ActiveWork, AdvisorNote, Artifact, ConfigChoice, ConfigOption, Item, ItemKind,
+    PermissionOption, PermissionRequest, ProjectSummary, PromptBlock, SessionOwner, SessionSummary,
+    SlashCommand, SubagentStep, ToolCall, TranscriptOp,
 };
 
 /// The same for an enum whose variants all carry fields (`{ .. }` matches them).
@@ -279,9 +280,21 @@ const _: () = {
     #[allow(dead_code, unused_variables)]
     fn exhaustive(v: &FileEvent) {
         match v {
-            FileEvent::Progress { session_id, request_id, .. }
-            | FileEvent::Saved { session_id, request_id, .. }
-            | FileEvent::Failed { session_id, request_id, .. } => {
+            FileEvent::Progress {
+                session_id,
+                request_id,
+                ..
+            }
+            | FileEvent::Saved {
+                session_id,
+                request_id,
+                ..
+            }
+            | FileEvent::Failed {
+                session_id,
+                request_id,
+                ..
+            } => {
                 let _ = (session_id, request_id);
             }
         }
@@ -369,6 +382,105 @@ record_surface!(
     "artifact": name, mime, bytes, path, sha256, kind, item_id, seq, preview
 );
 
+record_surface!(
+    GoalCheckpoint,
+    GOAL_CHECKPOINT_FIELDS,
+    "goal_checkpoint": round, phase, at, summary
+);
+
+record_surface!(
+    TimedGoal,
+    TIMED_GOAL_FIELDS,
+    "timed_goal":
+    objective,
+    status,
+    phase,
+    deadline,
+    duration_secs,
+    remaining_secs,
+    rounds,
+    checkpoints,
+    reason,
+);
+
+record_surface!(
+    InterruptedRun,
+    INTERRUPTED_RUN_FIELDS,
+    "interrupted_run": run_id, started_at, reason
+);
+
+record_surface!(
+    AgentWorker,
+    AGENT_WORKER_FIELDS,
+    "agent_worker":
+    id,
+    parent_id,
+    title,
+    role,
+    acceptance,
+    background,
+    external,
+    status,
+    outcome,
+    provider,
+    model,
+    created_at,
+    updated_at,
+    tokens,
+    tool_count,
+    active_tool,
+    result,
+    note,
+    depends_on,
+    files,
+    can_cancel,
+    can_steer,
+);
+
+record_surface!(
+    AgentActivity,
+    AGENT_ACTIVITY_FIELDS,
+    "agent_activity": id, kind, text, timestamp, tool_name, tool_call_id
+);
+
+record_surface!(
+    AgentTeam,
+    AGENT_TEAM_FIELDS,
+    "agent_team": workers, activity, truncated
+);
+
+// The checker reads literal *_FIELDS arrays. These IDs are separate from the
+// shared CoreListener events because the opt-in listener has no C ABI slots.
+pub static FORK_LISTENER_FIELDS: &[&str] = &[
+    "fork_listener.on_goal",
+    "fork_listener.on_interrupted_run",
+    "fork_listener.on_team",
+    "fork_listener.on_worker_control",
+];
+
+// ForkListener has no defaults. Implementing it catches added methods and
+// signature changes at compile time. Check the ledger names from that same impl.
+macro_rules! guard_fork_listener {
+    ($($method:ident($($arg:ty),+);)+) => {
+        const _: () = {
+            #[allow(dead_code)]
+            struct Guard;
+            impl ForkListener for Guard {
+                $(fn $method(&self, $(_: $arg),+) {})+
+            }
+        };
+
+        #[cfg(test)]
+        const CHECKED_FORK_EVENTS: &[&str] = &[$(concat!("fork_listener.", stringify!($method))),+];
+    };
+}
+
+guard_fork_listener! {
+    on_goal(String, Option<TimedGoal>);
+    on_interrupted_run(String, Option<InterruptedRun>);
+    on_team(String, Option<String>, Option<AgentTeam>, Option<String>);
+    on_worker_control(String, String, String, Option<String>);
+}
 
 /// The same callbacks with their parameter types, for the signature check.
 ///
@@ -462,6 +574,16 @@ pub fn all() -> Vec<&'static str> {
         TRANSCRIPT_OPS,
         ITEM_KINDS,
         LISTENER_EVENTS,
+        ADVISOR_NOTE_FIELDS,
+        SLASH_COMMAND_FIELDS,
+        ARTIFACT_FIELDS,
+        GOAL_CHECKPOINT_FIELDS,
+        TIMED_GOAL_FIELDS,
+        INTERRUPTED_RUN_FIELDS,
+        AGENT_WORKER_FIELDS,
+        AGENT_ACTIVITY_FIELDS,
+        AGENT_TEAM_FIELDS,
+        FORK_LISTENER_FIELDS,
     ] {
         out.extend_from_slice(group);
     }
@@ -478,14 +600,13 @@ mod tests {
     #[test]
     fn ids_are_unique_and_prefixed() {
         let ids = all();
-        assert!(ids.len() > 50, "inventory looks truncated: {}", ids.len());
         let mut seen = HashSet::new();
         for id in &ids {
             assert!(!id.is_empty());
             let (prefix, rest) = id.split_once('.').expect("an id is `group.name`");
-            // i(tem) / c(all/hoice) / s(tep/ession) / w(ork) / f(ile) /
-            // o(p) / k(ind) / l(istener) / p(ermission/prompt/project).
-            assert!(['i', 'c', 's', 'w', 'f', 'o', 'k', 'l', 'p'].contains(&prefix.chars().next().unwrap()));
+            assert!(
+                !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            );
             assert!(!rest.is_empty(), "empty name in {id}");
             assert!(seen.insert(*id), "duplicate id: {id}");
         }
@@ -495,10 +616,11 @@ mod tests {
     /// (in `cargo test`) rather than by a red CI job that has no compiler.
     #[test]
     fn the_groups_the_checker_knows_are_all_present() {
-        for (group, n) in [
+        let groups = [
             (ITEM_FIELDS, 18),
             (CALL_FIELDS, 8),
             (STEP_FIELDS, 2),
+            (WORK_FIELDS, 8),
             (FILE_FIELDS, 5),
             (SESSION_FIELDS, 11),
             (OWNER_FIELDS, 2),
@@ -513,10 +635,23 @@ mod tests {
             (TRANSCRIPT_OPS, 6),
             (ITEM_KINDS, 10),
             (LISTENER_EVENTS, 24),
-            (LISTENER_SIGNATURES, 24),
-            (UNSTABLE_LISTENER_SIGNATURES, 25),
-        ] {
+            (ADVISOR_NOTE_FIELDS, 2),
+            (SLASH_COMMAND_FIELDS, 3),
+            (ARTIFACT_FIELDS, 9),
+            (GOAL_CHECKPOINT_FIELDS, 4),
+            (TIMED_GOAL_FIELDS, 9),
+            (INTERRUPTED_RUN_FIELDS, 3),
+            (AGENT_WORKER_FIELDS, 22),
+            (AGENT_ACTIVITY_FIELDS, 6),
+            (AGENT_TEAM_FIELDS, 3),
+            (FORK_LISTENER_FIELDS, 4),
+        ];
+        for (group, n) in groups {
             assert_eq!(group.len(), n, "{} changed size: {:?}", group.len(), group);
         }
+        assert_eq!(all(), groups.map(|(ids, _)| ids).concat());
+        assert_eq!(LISTENER_SIGNATURES.len(), LISTENER_EVENTS.len());
+        assert_eq!(UNSTABLE_LISTENER_SIGNATURES.len(), 25);
+        assert_eq!(FORK_LISTENER_FIELDS, CHECKED_FORK_EVENTS);
     }
 }

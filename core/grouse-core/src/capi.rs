@@ -39,6 +39,8 @@ use serde::Serialize;
 // module docs there for why a crate-level dependency cannot go this direction).
 #[path = "cabi_helpers.rs"]
 mod cabi_helpers;
+#[path = "fork_abi.rs"]
+mod fork_abi;
 pub(crate) use cabi_helpers::{c_param, c_str, set_err, string_free};
 
 use crate::unstable::GrouseUnstable;

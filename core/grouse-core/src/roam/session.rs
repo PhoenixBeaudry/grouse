@@ -94,6 +94,7 @@ impl RoamPeer {
                 return;
             }
             inner.closing = true;
+            inner.request_scope.close();
             inner.status = ConnectionStatus::Disconnected;
         }
         let _ = self.cmd_tx.send(PeerCommand::Close);

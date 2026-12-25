@@ -151,6 +151,10 @@ fun LandingScreen(
     onOpenAssistant: () -> Unit,
     onOpenSession: (String) -> Unit,
 ) {
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    cm.sessions.value.firstOrNull { it.sessionId == deleting }?.let { session ->
+        DeleteSessionDialog(cm, session) { deleting = null }
+    }
     val recent = cm.sessions.value
         .filter { !it.sessionId.startsWith("roam:") }
         .sortedByDescending { it.updatedAt }
@@ -223,13 +227,23 @@ fun LandingScreen(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            Text(s.title.ifBlank { "Untitled chat" },
-                                style = MaterialTheme.typography.bodyLarge, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis)
-                            Text(relativeTime(s.updatedAt),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline)
+                        val title = s.title.ifBlank { "Untitled chat" }
+                        Row(Modifier.padding(start = 14.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                                Text(relativeTime(s.updatedAt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.outline)
+                            }
+                            if (cm.runningElsewhere(s.sessionId)) RunningTurnMarker()
+                            if (ConnectionManager.sessionKind(s) != SessionKind.ASSISTANT) {
+                                IconButton(enabled = cm.online.value, onClick = { deleting = s.sessionId }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Delete $title",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
@@ -300,13 +314,13 @@ fun ConnectScreen(cm: ConnectionManager, onConnected: () -> Unit) {
                 OutlinedTextField(caCert, { caCert = it },
                     label = { Text(stringResource(R.string.ca_certificate)) },
                     supportingText = { Text(stringResource(R.string.ca_certificate_hint)) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    maxLines = 4, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = {
                     cm.store.verifyTls = verifyTls
-                    cm.store.caCertPem = caCert
+                    cm.store.caCertPem = caCert.trim()
                     cm.connect(host.trim(), port.trim(), key.trim(), workdir.trim()); onConnected()
                 },
                 enabled = key.isNotBlank() && host.isNotBlank() && workdir.trim().startsWith("/"),

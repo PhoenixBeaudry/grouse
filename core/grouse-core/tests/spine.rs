@@ -1467,6 +1467,230 @@ fn stale_cache_is_painted_then_replaced_not_appended() {
 }
 
 #[test]
+fn http_run_survives_reconnect_and_stop_reaches_the_new_wire() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server
+        .hold_prompts
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    *server.fork_load.lock() = Some(json!({ "goal": null }));
+    let (tx, rx) = h.listener();
+    let core = h.core(tx);
+    let session = "sess-e2e";
+    core.connect(server_config(port));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)),
+        "initial ready",
+    );
+    core.send_prompt(
+        Prompt {
+            blocks: vec![PromptBlock::Text {
+                text: "keep working".into(),
+            }],
+        },
+        Some(SendExpect {
+            session_id: session.into(),
+        }),
+    );
+    let prompts = wait_for_frames(&server, "session/prompt", 1, "interactive prompt");
+    assert_eq!(prompts[0]["params"]["_meta"]["gooseKeepAlive"], true);
+
+    let run_update = |id: Option<&str>| {
+        json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": {
+                "sessionId": session,
+                "update": {
+                    "sessionUpdate": "session_info_update",
+                    "_meta": { "goose": { "activeRunId": id } }
+                }
+            }
+        })
+    };
+    *server.info_run.lock() = Some("run-live".into());
+    server.push_notification(run_update(Some("run-live")));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::ActiveRun(_, id) if id == "run-live"),
+        "run started",
+    );
+    server.drop_connections();
+    wait_for(
+        &rx,
+        |ev| {
+            assert!(
+                !matches!(ev, Ev::RunEnded(..)),
+                "losing a waiter must not finish a run"
+            );
+            matches!(ev, Ev::ActiveRun(_, id) if id == "run-live")
+        },
+        "resumed run",
+    );
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)),
+        "resumed ready",
+    );
+    let loads = server.frames_for("session/load");
+    assert_eq!(loads.len(), 1);
+    assert_eq!(loads[0]["params"]["_meta"]["gooseKeepAlive"], true);
+    assert!(loads[0]["params"]["_meta"]["replayTail"].as_u64().unwrap() > 1);
+    assert!(core.turn_in_flight(session.into()));
+    assert_eq!(server.frames_for("session/prompt").len(), 1);
+    assert!(server.frames_for("session/cancel").is_empty());
+    assert_eq!(
+        core.transcript()
+            .iter()
+            .filter(|m| m.content == "replayed line one and two")
+            .count(),
+        1
+    );
+
+    core.cancel();
+    let stops = wait_for_frames(&server, "session/cancel", 1, "stop on resumed wire");
+    assert_eq!(stops[0]["params"]["sessionId"], session);
+    *server.info_run.lock() = None;
+    server.push_notification(run_update(None));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::RunEnded(sid, _) if sid == session),
+        "server end",
+    );
+    assert!(!core.turn_in_flight(session.into()));
+    core.disconnect();
+}
+
+#[test]
+fn an_interruption_releases_the_matching_run_without_sending_the_queue() {
+    let h = spine_harness();
+    let (server, port) = h.server();
+    server
+        .hold_prompts
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (tx, rx) = h.listener();
+    let core = h.core(tx);
+    core.connect(server_config(port));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)),
+        "initial ready",
+    );
+    let send = |text: &str| {
+        core.send_prompt(
+            Prompt {
+                blocks: vec![PromptBlock::Text { text: text.into() }],
+            },
+            Some(SendExpect {
+                session_id: "sess-e2e".into(),
+            }),
+        )
+    };
+    send("first");
+    wait_for_frames(&server, "session/prompt", 1, "initial prompt");
+    server.push_notification(json!({
+        "jsonrpc": "2.0", "method": "session/update",
+        "params": {
+            "sessionId": "sess-e2e",
+            "update": {
+                "sessionUpdate": "session_info_update",
+                "_meta": { "goose": { "activeRunId": "old" } }
+            }
+        }
+    }));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::ActiveRun(_, id) if id == "old"),
+        "server acknowledged",
+    );
+    send("queued");
+    *server.fork_load.lock() = Some(json!({
+        "goal": null,
+        "interruptedRun": { "runId": "old", "startedAt": 100, "reason": "out_of_memory" }
+    }));
+    server.drop_connections();
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::RunEnded(_, stop) if stop == "interrupted"),
+        "interruption",
+    );
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)),
+        "resumed ready",
+    );
+    assert!(!core.turn_in_flight("sess-e2e".into()));
+    assert_eq!(server.frames_for("session/prompt").len(), 1);
+    core.disconnect();
+}
+
+#[test]
+fn expired_and_disconnected_questions_cannot_be_answered() {
+    use grouse_core::spine::{answer_request, register_server_request_listener, PendingRequest};
+    let h = spine_harness();
+    let (server, port) = h.server();
+    let (tx, rx) = h.listener();
+    let core = h.core(tx);
+    let (notices, questions) = std::sync::mpsc::channel();
+    let _listener = register_server_request_listener(std::sync::Arc::new(move |_, _, key, _| {
+        let _ = notices.send(key);
+    }));
+    core.connect(server_config(port));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)),
+        "initial ready",
+    );
+    let ask = |id: u64, ms: u64, session: &str| {
+        server.push_notification(json!({
+            "jsonrpc": "2.0", "id": format!("server-question-{id}"), "method": "elicitation/create",
+            "params": {
+                "sessionId": session, "message": "Which workspace?", "requestId": "same",
+                "requestedSchema": { "type": "object", "properties": {} },
+                "_meta": { "goose": { "elicitationRemainingMs": ms, "elicitationId": "approval" } }
+            }
+        }))
+    };
+    ask(1, 0, "expired");
+    ask(2, 60000, "sess-e2e");
+    ask(3, 60000, "sess-e2e");
+    ask(4, 60000, "other");
+    let decision = || {
+        questions
+            .recv_timeout(Duration::from_secs(5))
+            .expect("live decision")
+    };
+    let pending = decision();
+    let other = decision();
+    assert_ne!(pending, other);
+    core.disconnect();
+    core.connect(server_config(port));
+    wait_for(
+        &rx,
+        |ev| matches!(ev, Ev::Status(ConnectionStatus::Ready)),
+        "replacement ready",
+    );
+    ask(5, 60000, "sess-e2e");
+    let replacement = decision();
+    assert_ne!(replacement, pending);
+    assert!(
+        questions.try_recv().is_err(),
+        "expired or duplicate question"
+    );
+    assert!(!answer_request(
+        PendingRequest::Elicitation,
+        &pending,
+        json!({"action":"accept"})
+    ));
+    assert!(answer_request(
+        PendingRequest::Elicitation,
+        &replacement,
+        json!({"action":"decline"})
+    ));
+    core.disconnect();
+}
+
+#[test]
 fn reconnect_replaces_the_live_transcript_not_appends() {
     let h = spine_harness();
     let cache = h.cache_store();

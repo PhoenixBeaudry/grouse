@@ -41,6 +41,7 @@ uniffi = "0.32"
 # Trust store for WebPKI server-certificate verification (S-RC-1). The goosed
 # public host serves a Let's Encrypt chain; trust-all is only the opt-out.
 webpki-roots = "1.0.9"
+ring = "0.17.14"
 
 # Android only: the one JNI entry point (src/android_context.rs), which hands the
 # JVM and the application Context to the crates below the core that read system

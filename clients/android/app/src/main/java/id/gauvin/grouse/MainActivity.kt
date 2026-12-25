@@ -512,20 +512,30 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
             // Sheets are hosted ONCE above the NavHost (below the lock overlay) so no
             // route can park a request with no UI to answer it — but only for requests
             // whose chat is the one on screen (or that have no owning chat).
-            pendingPermissions.forEach { (id, pending) ->
-                if (inlinePermission(pending)) key(id) {
-                    PermissionSheet(pending.event, pending.ownerLabel,
-                        onChoose = { cm.answerPermission(id, it) })
+            // Keep the question being answered on top when another worker asks. Stacking
+            // modal sheets would hide a half-completed answer behind an unrelated approval.
+            var showing by rememberSaveable { mutableStateOf<String?>(null) }
+            val permission = pendingPermissions.values.firstOrNull { it.requestId == showing && inlinePermission(it) }
+                ?: pendingPermissions.values.firstOrNull(::inlinePermission)
+            val form = pendingElicitations.values.firstOrNull { it.requestId == showing && inlineElicitation(it) }
+                ?: pendingElicitations.values.firstOrNull(::inlineElicitation)
+            if (form != null && (permission == null || showing == form.requestId)) {
+                val id = form.requestId
+                key("form", id) {
+                    LaunchedEffect(id) { showing = id }
+                    val owner = requestOwnerLabel(form.owner, form.sessionId, cm.store.host).runText()
+                    ElicitationSheet(form.event, owner, form.question, form.expiresAt,
+                        onAccept = { values -> cm.answerElicitation(id, form.event.recipeParams, values) },
+                        onDecline = { cm.answerElicitation(id, form.event.recipeParams, null) },
+                        onCancel = { cm.answerElicitation(id, form.event.recipeParams, null, cancelled = true) })
                 }
-            }
-            pendingElicitations.forEach { (id, pending) ->
-                if (inlineElicitation(pending)) key(id) {
-                    ElicitationSheet(pending.event, pending.ownerLabel,
-                        onAccept = { values -> cm.answerElicitation(id, pending.event.recipeParams, values) },
-                        onDecline = { cm.answerElicitation(id, pending.event.recipeParams, null) },
-                        onCancel = {
-                            cm.answerElicitation(id, pending.event.recipeParams, null, cancelled = true)
-                        })
+            } else if (permission != null) {
+                val id = permission.requestId
+                key("permission", id) {
+                    LaunchedEffect(id) { showing = id }
+                    val owner = requestOwnerLabel(permission.owner, permission.sessionId, cm.store.host).runText()
+                    PermissionSheet(permission.event, owner,
+                        onChoose = { cm.answerPermission(id, it) })
                 }
             }
         }

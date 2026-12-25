@@ -167,9 +167,7 @@ internal fun ChatOverlays(
     val briefingHealthy = ui.briefing.healthy
     val briefingLate = ui.briefing.late
     val lastBriefing = ui.briefing.lastAt
-    if (showActivity) {
-        ActivitySheet(cm, onDismiss = onDismissActivity)
-    }
+    TeamWorkspace(cm, showActivity, onDismissActivity)
 
     // The "…" menu. session/list only returns chats that have messages, so a brand-new
     // chat is not in cm.sessions yet — build a row from the id rather than come up empty.

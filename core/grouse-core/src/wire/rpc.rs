@@ -58,7 +58,9 @@ impl Conn {
 
     pub(crate) fn dispatch_session_notification(&self, notif: SessionNotification) {
         // The shared pipeline intercepts the hidden summarizer session.
-        crate::session::dispatch(self.inner.host.as_ref(), notif);
+        if !self.is_closing() {
+            crate::session::dispatch(self.inner.host.as_ref(), notif);
+        }
     }
 
 }

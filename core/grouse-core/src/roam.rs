@@ -223,6 +223,7 @@ struct PeerInner {
     /// id so parallel calls can each be answered (the spine's map, not the old
     /// single slot that dropped the first responder).
     pending_permission: HashMap<String, Responder<RequestPermissionResponse>>,
+    request_scope: crate::spine::RequestScope,
     /// The dialed stream; `None` until the blocking dial completes.
     stream: Option<Arc<RoamStream>>,
     /// Set by [`RoamPeer::close`] so a teardown that races the dial or a
@@ -251,6 +252,7 @@ impl PeerInner {
             conn: None,
             on_session_opened: None,
             pending_permission: HashMap::new(),
+            request_scope: crate::spine::RequestScope::default(),
             stream: None,
             closing: false,
             ever_ready: false,
@@ -550,6 +552,7 @@ mod tests {
                 .lock()
                 .push(format!("touched {key} {title} {updated_at}"));
         }
+        fn goose_metadata(&self, _key: &str, _goose: &Value) {}
         fn active_run(&self, key: String, run_id: String) {
             self.recorder
                 .events

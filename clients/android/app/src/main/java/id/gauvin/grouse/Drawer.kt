@@ -686,17 +686,22 @@ internal fun SessionActionsDialog(
             }) { Text(stringResource(R.string.archive)) } },
             dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
         )
-        "delete" -> AlertDialog(
-            onDismissRequest = onDone,
-            title = { Text(stringResource(R.string.delete_chat_question)) },
-            text = { Text("Permanently deletes “${s.title.ifBlank { "Untitled chat" }}” and its " +
-                "history from the server. Archive instead if you might want it back.") },
-            confirmButton = { TextButton(onClick = {
-                cm.deleteSession(s.sessionId); onDone()
-            }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
-        )
+        "delete" -> DeleteSessionDialog(cm, s, onDone)
     }
+}
+
+@Composable
+internal fun DeleteSessionDialog(cm: ConnectionManager, s: SessionInfo, onDone: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(stringResource(R.string.delete_chat_question)) },
+        text = { Text("Permanently deletes “${s.title.ifBlank { "Untitled chat" }}” and its " +
+            "history from the server. Archive instead if you might want it back.") },
+        confirmButton = { TextButton(onClick = {
+            cm.deleteSession(s.sessionId); onDone()
+        }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 /** The long-press menu itself: a bottom sheet of one-tap rows.
  *
@@ -739,7 +744,7 @@ private fun SessionActionsSheet(
                 SheetRow(label = stringResource(R.string.background_tasks), onClick = onActivity) {
                     // Same mark as the header, with the same live count — the 18dp slot is
                     // unchanged so the row's gutter and the glyph's optical size stay put.
-                    val running = cm.activity.value.count { it.running }
+                    val running = cm.runningAgents
                     Box(Modifier.size(18.dp)) {
                         BackgroundTasksGlyph(
                             Modifier.fillMaxSize(),

@@ -10,7 +10,8 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "id.gauvin.grouse"
+        // Independent signature and data directory so upstream installs can coexist.
+        applicationId = "id.gauvin.grouse.phoenix"
         minSdk = 26
         targetSdk = 34
         // The only native code is libgrouse_core.so (the roam transport links
@@ -22,12 +23,12 @@ android {
         // installer reports success while the old APK stays in place, so fixes appear not to
         // work and get re-debugged from scratch. versionName carries the date for the same
         // reason: so "which build is this?" is answerable from the About/app-info screen.
-        versionCode = 324
+        versionCode = 326
         // A release tag may override the display name (`-Pgrouse.versionName=…`,
         // set by .github/workflows/release.yml); local builds keep the committed
         // value. versionCode stays committed: it MUST be bumped by hand before
         // tagging so an install is never silently skipped.
-        versionName = findProperty("grouse.versionName")?.toString() ?: "0.4"
+        versionName = findProperty("grouse.versionName")?.toString() ?: "0.4-phoenix.2"
     }
 
     // Release signing, used ONLY when the four properties below are supplied (CI sets them from

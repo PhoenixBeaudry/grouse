@@ -1472,6 +1472,7 @@ dependencies = [
  "jni 0.21.1",
  "ndk-context",
  "parking_lot",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

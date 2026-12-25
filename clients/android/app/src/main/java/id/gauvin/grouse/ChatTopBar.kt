@@ -243,7 +243,7 @@ internal fun ChatTopBar(
                         }
                         // The right-hand cluster: live work, then the context donut. Both are
                         // readouts about this chat, not part of its name.
-                        val running = cm.activity.value.count { it.running }
+                        val running = cm.runningAgents
                         // LIVE work only. It used to read "3 agents" for the life of the chat
                         // and, after a cancel, kept saying it for work that no longer existed
                         // (2026-11-13). It is the background-tasks mark now — drawn the way the
@@ -403,7 +403,7 @@ internal fun ChatTopBar(
                                                         else MaterialTheme.colorScheme.outline)
                                         }
                                         TextButton(onClick = { cm.compact() },
-                                            enabled = !cm.compacting.value) {
+                                            enabled = cm.chatReady && !cm.busy.value && !cm.compacting.value) {
                                             Text(stringResource(R.string.compact))
                                         }
                                     }

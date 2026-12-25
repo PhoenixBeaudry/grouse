@@ -422,6 +422,8 @@ pub(crate) struct FakeServer {
     /// The run that probe reports as live (`_meta.goose.activeRunId`); `None`
     /// reports an explicit null, which is what goose says when the chat is idle.
     pub(crate) info_run: Arc<Mutex<Option<String>>>,
+    /// A fork load reissues the live id just before its reply, without a new prompt.
+    pub(crate) fork_load: Arc<Mutex<Option<Value>>>,
     /// Extra `session/list` rows after the default one, so a case can list the
     /// chats it opens (every real chat is listed before it is tapped, and the
     /// list's `_meta.messageCount` is what a cold open's cache is stamped with).
@@ -517,6 +519,7 @@ impl FakeServer {
             info_stamp: Arc::new(Mutex::new("2026-08-12T13:00:00.000Z".to_string())),
             info_count: Arc::new(Mutex::new(3)),
             info_run: Arc::new(Mutex::new(None)),
+            fork_load: Arc::new(Mutex::new(None)),
             extra_list_rows: Arc::new(Mutex::new(Vec::new())),
             push: Arc::new(Mutex::new(None)),
             tool_turn: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -673,6 +676,17 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
         // Notifications (no id): record and never reply.
         let Some(id) = id else { continue };
 
+        // The fake's own server requests have distinct string ids. A client
+        // response (including a dropped responder's error) has no RPC method.
+        if id
+            .as_str()
+            .is_some_and(|id| id.starts_with("server-question-"))
+            && method.is_empty()
+            && (frame.get("result").is_some() || frame.get("error").is_some())
+        {
+            continue;
+        }
+
         // Strict oracle: record the finding and leave the request UNANSWERED.
         // A detached server task cannot fail the test by panicking, so the
         // harness asserts the violation list at drop.
@@ -681,7 +695,7 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
             continue;
         }
 
-        let result = match method.as_str() {
+        let mut result = match method.as_str() {
             "initialize" => {
                 if server
                     .hold_first_initialize
@@ -1090,6 +1104,29 @@ async fn serve_connection(server: Arc<FakeServer>, stream: tokio::net::TcpStream
                 continue;
             }
         };
+        if method == "session/load" {
+            let snapshot = server.fork_load.lock().clone();
+            if let Some(snapshot) = snapshot {
+                result["_meta"]["goose"] = snapshot;
+                let run = server.info_run.lock().clone();
+                if params.pointer("/_meta/gooseKeepAlive") == Some(&Value::Bool(true)) {
+                    if let Some(id) = run {
+                        let frame = json!({
+                            "jsonrpc": "2.0",
+                            "method": "session/update",
+                            "params": {
+                                "sessionId": params["sessionId"],
+                                "update": {
+                                    "sessionUpdate": "session_info_update",
+                                    "_meta": { "goose": { "activeRunId": id } }
+                                }
+                            }
+                        });
+                        let _ = tx.send(WsMessage::Text(frame.to_string().into())).await;
+                    }
+                }
+            }
+        }
         let reply = if server.fail_load.load(std::sync::atomic::Ordering::SeqCst)
             && method == "session/load"
         {

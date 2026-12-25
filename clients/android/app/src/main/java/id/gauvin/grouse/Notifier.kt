@@ -134,6 +134,20 @@ class Notifier(context: Context) {
         nm.notify(ID_ALERT, n)
     }
 
+    fun postQuestion(remainingMs: Long) {
+        val notification = NotificationCompat.Builder(app, CH_ALERT)
+            .setSmallIcon(R.drawable.ic_stat_goose)
+            .setContentTitle("Goose has a question")
+            .setContentText("Open Grouse to answer while the agent is waiting.")
+            .setContentIntent(openApp())
+            .setOnlyAlertOnce(true)
+            .setTimeoutAfter(remainingMs)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(ID_QUESTION, notification)
+    }
+
+    fun cancelQuestion() = nm.cancel(ID_QUESTION)
     fun cancelAlert() = nm.cancel(ID_ALERT)
 
     private fun flags(mutable: Boolean): Int {
@@ -147,6 +161,7 @@ class Notifier(context: Context) {
         const val ID_ONGOING = 1
         const val ID_ALERT = 2
         const val ID_PROACTIVE = 3
+        private const val ID_QUESTION = 4
         const val KEY_REPLY = "goose_reply_text"
         const val ACTION_REPLY = "id.gauvin.grouse.action.REPLY"
         const val ACTION_MARK_READ = "id.gauvin.grouse.action.MARK_READ"

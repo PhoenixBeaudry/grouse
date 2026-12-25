@@ -477,7 +477,7 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
     var showContextDetail by remember { mutableStateOf(false) }
     var showTurnLog by remember { mutableStateOf(false) }
     // The chat's work lanes (sub-agents + running calls), opened from the header badge.
-    var showActivity by remember { mutableStateOf(false) }
+    var showActivity by remember(cm.currentSession.value) { mutableStateOf(false) }
     // The chat's "…" menu (background tasks + the session actions the drawer's long-press
     // used to own). A sheet with the chat's own name as its header, so the menu says which
     // chat it is about even when the drawer behind it is showing a different one.
@@ -686,6 +686,12 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
     }
     fun doSend() {
         if (input.isBlank() && attachments.isEmpty() && cm.draftFiles.isEmpty()) return
+        if (cm.teamSnapshot?.team != null) {
+            timedGoalProblem(input, attachments.isNotEmpty() || cm.draftFiles.isNotEmpty())?.let {
+                Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
         // Sending images to a non-vision model (esp. LocalAI without mmproj) hangs the session.
         // The heuristic is a name-substring guess and gets it wrong (it missed Qwen3.6-35B-A3B,
         // which reads images fine); the user's own past answer for this exact model overrides it.
@@ -793,6 +799,9 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
                 // label, and what has been handed over, painted above the conversation
                 // instead of left to a tool call the user cannot see.
                 cm.currentThreadLabel?.let { label -> ThreadPanel(cm, label) }
+                GoalAndRecovery(cm, input.isBlank() && attachments.isEmpty() && cm.draftFiles.isEmpty()) {
+                    input = it
+                }
                 ChatTranscript(
                     cm = cm,
                     listState = listState,
@@ -834,6 +843,8 @@ internal fun QueuedSendCard(
     canSteer: Boolean,
     offline: Boolean,
     onSteer: () -> Unit,
+    canSendHeld: Boolean,
+    onSendHeld: () -> Unit,
     onCancel: () -> Unit,
 ) {
     // AnimatedVisibility does not animate its INITIAL state, so mount hidden and flip in the
@@ -868,7 +879,7 @@ internal fun QueuedSendCard(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
                             Text(
-                                "Queued",
+                                if (q.held) "On hold" else "Queued",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -878,6 +889,7 @@ internal fun QueuedSendCard(
                         // when there is no wire — that turn can never finish — which is how a
                         // user came to believe their stop messages had been delivered.
                         val note = when {
+                            q.held -> "review before sending"
                             q.steering -> "steering this turn…"
                             offline -> "not connected — sends when it reconnects"
                             q.attachments > 0 -> "with attachment — sends when this turn ends"
@@ -911,11 +923,11 @@ internal fun QueuedSendCard(
                     )
                 } else {
                     TextButton(
-                        onClick = onSteer,
-                        enabled = canSteer,
+                        onClick = if (q.held) onSendHeld else onSteer,
+                        enabled = if (q.held) canSendHeld else canSteer,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text("Steer", style = MaterialTheme.typography.labelLarge)
+                        Text(if (q.held) "Send" else "Steer", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 IconButton(
@@ -1298,6 +1310,8 @@ internal fun elicitationValues(
 fun ElicitationSheet(
     e: AcpEvent.Elicitation,
     ownerLabel: String? = null,
+    question: AgentQuestion? = null,
+    expiresAt: Long? = null,
     onAccept: (Map<String, kotlinx.serialization.json.JsonPrimitive>) -> Unit,
     onDecline: () -> Unit,
     onCancel: () -> Unit,
@@ -1319,13 +1333,17 @@ fun ElicitationSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
             }
-            Text(e.title.ifBlank { "Input requested" }, style = MaterialTheme.typography.titleLarge)
+            Text(e.title.runText().ifBlank { "Input requested" }, style = MaterialTheme.typography.titleLarge)
+            if (expiresAt != null) QuestionDeadline(expiresAt)
             Spacer(Modifier.height(4.dp))
-            Text(e.message, style = MaterialTheme.typography.bodyMedium,
+            Text(e.message.runText(), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             e.fields.forEach { f ->
                 Spacer(Modifier.height(14.dp))
                 when {
+                    question != null && f.name == "answer" && f.type == "string" -> {
+                        QuestionAnswer(question, text[f.name].orEmpty()) { text[f.name] = it }
+                    }
                     f.type == "boolean" -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(checked = bools[f.name] ?: false,
                             onCheckedChange = { bools[f.name] = it })
@@ -1700,7 +1718,8 @@ internal fun ComposerSheet(
             // Background tasks sits with Tools because they answer the same question — what is
             // this chat doing, and what may it use. Same mark, same name as the app-bar "…"
             // menu and the header glyph: one feature, one symbol, wherever it is entered.
-            val laneCount = cm.activity.value.count { it.running }
+            val laneCount = cm.runningAgents
+            val recent = cm.teamSnapshot?.team?.workers?.size ?: cm.activity.value.size
             OutlinedButton(
                 onClick = { onDismiss(); onActivity() },
                 modifier = Modifier.fillMaxWidth(),
@@ -1713,8 +1732,7 @@ internal fun ComposerSheet(
                 Text(
                     when {
                         laneCount > 0 -> stringResource(R.string.background_tasks) + " — $laneCount running"
-                        cm.activity.value.isNotEmpty() ->
-                            stringResource(R.string.background_tasks) + " — ${cm.activity.value.size} recent"
+                        recent > 0 -> stringResource(R.string.background_tasks) + " — $recent recent"
                         else -> stringResource(R.string.background_tasks)
                     },
                 )
@@ -1726,7 +1744,8 @@ internal fun ComposerSheet(
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
             // Compact conversation — was in the Tune panel; the + sheet is its home now.
-            OutlinedButton(onClick = { cm.compact() }, enabled = !cm.compacting.value,
+            OutlinedButton(onClick = { cm.compact() },
+                enabled = cm.chatReady && !cm.busy.value && !cm.compacting.value,
                 modifier = Modifier.fillMaxWidth()) {
                 if (cm.compacting.value) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)

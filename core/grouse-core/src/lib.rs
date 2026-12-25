@@ -40,6 +40,8 @@ pub mod cards;
 mod android_context;
 mod connection;
 mod followed_run;
+mod fork;
+pub use fork::{AgentActivity, AgentTeam, AgentWorker, ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal};
 mod hidden;
 mod my_day;
 mod paging;
@@ -85,10 +87,11 @@ pub struct ServerConfig {
     pub use_tls: bool,
     /// `true` -> accept any server certificate (historical trust-all). When
     /// `false` (the default) the transport verifies the chain and hostname
-    /// against WebPKI roots plus any `ca_cert_pem`. Set on a self-signed host.
+    /// using WebPKI or a configured pin. Leave false for pinned self-signed servers.
     pub accept_invalid_certs: bool,
     /// PEM-encoded CA certificate(s) added to the verifier's trust store when
     /// verifying (ignored when `accept_invalid_certs` is `true`).
+    /// Alternatively, a sha256/ pin over the entire DER leaf certificate.
     pub ca_cert_pem: Option<String>,
     /// Absolute working directory; must exist in the goose container.
     pub cwd: String,
@@ -1212,6 +1215,9 @@ struct CoreState {
     /// chat B — the two may even be different connections (a roam peer and the
     /// main wire), and goose multiplexes prompts per session.
     in_flight: HashSet<String>,
+    /// The prompt waiter that still owns each local turn. A run-end
+    /// notification can start the queued successor before the RPC replies.
+    prompt_waiters: HashMap<String, Arc<()>>,
     /// The store may NOT be a complete copy of the server's transcript: a turn
     /// was in flight (or ended in error) and the last rows are partial. Drives
     /// two things: `save_cache_for` writes an EMPTY `updatedAt` stamp for an
@@ -1290,6 +1296,9 @@ struct CoreState {
     /// reached this client. Such a run is followed by polling
     /// (`Core::follow_adopted_run`); the first live row removes the entry.
     unstreamed_runs: HashMap<String, String>,
+    /// A reported interruption needs an explicit user turn before the core
+    /// may drain queued work for this session.
+    interrupted_sessions: HashSet<String>,
     /// Sessions whose replay runs behind rows already on screen (a merge
     /// catch-up): no progress events (see `DispatchHost::quiet_replay`).
     quiet_replays: HashSet<String>,
@@ -1438,6 +1447,7 @@ pub(crate) struct TurnSnapshot {
 }
 
 struct CoreInner {
+    fork_listener: RwLock<Option<Arc<dyn ForkListener>>>,
     listener: Arc<dyn CoreListener>,
     /// Outbound image rescale (CONTRACT §8.1): every `PromptBlock::Image` the
     /// UI hands in is downscaled to imgrescale::MAX_EDGE before it reaches the
@@ -1668,6 +1678,7 @@ impl Core {
         };
         let core = Arc::new(Self {
             inner: Arc::new(CoreInner {
+                fork_listener: RwLock::new(None),
                 listener,
                 image_rescale: std::sync::atomic::AtomicBool::new(true),
                 features: std::sync::atomic::AtomicBool::new(true),
@@ -1847,9 +1858,8 @@ impl Core {
             let mut state = self.inner.state.lock();
             state.user_disconnect = true;
             state.reconnect_gen += 1;
-            // A main-wire turn that was in flight is gone with the wire: its
-            // store is no longer a settled copy of the server's transcript.
-            // Roam peers have their own connections and survive this.
+            // An explicit detach forgets the old host's run ids locally.
+            // A later load asks that server again. Roam has its own wire.
             let dropped: Vec<String> = state
                 .in_flight
                 .iter()
@@ -1858,8 +1868,14 @@ impl Core {
                 .collect();
             for key in dropped {
                 state.in_flight.remove(&key);
+                state.prompt_waiters.remove(&key);
+                state.active_runs.remove(&key);
+                state.unstreamed_runs.remove(&key);
                 state.incomplete.insert(key);
             }
+            state
+                .interrupted_sessions
+                .retain(|key| key.starts_with(crate::session::ROAM_PREFIX));
             state.sync_stamps.clear();
             state.touched_during_turn.clear();
             state.resync_ticks = 0;
@@ -3886,6 +3902,8 @@ impl Core {
         let busy = {
             let state = self.inner.state.lock();
             state.in_flight.contains(session)
+                || state.interrupted_sessions.contains(session)
+                || state.replaying.contains(session)
                 // A backfill page owns this session's notification stream: a
                 // prompt sent into it would be answered into the SCRATCH store.
                 // Park it (the queue flushes when the page ends).
@@ -3992,8 +4010,15 @@ impl Core {
         files: Vec<crate::attachments::UploadedFile>,
         echo: bool,
     ) {
+        let waiter = Arc::new(());
         {
             let mut state = self.inner.state.lock();
+            state
+                .prompt_waiters
+                .insert(session_id.clone(), waiter.clone());
+            if echo {
+                state.interrupted_sessions.remove(&session_id);
+            }
             state.in_flight.insert(session_id.clone());
             state.incomplete.insert(session_id.clone());
         }
@@ -4009,7 +4034,7 @@ impl Core {
                 .iter()
                 .any(|b| matches!(b, crate::PromptBlock::Image { .. }));
         if !work {
-            self.send_prompt_now(owner, session_id, prompt, files, echo);
+            self.send_prompt_now(owner, session_id, prompt, files, echo, waiter);
             return;
         }
         let core = self.clone();
@@ -4017,7 +4042,7 @@ impl Core {
             // Runs before the echo and the wire payload so both carry the same
             // rescaled bytes.
             let prompt = core.apply_image_policy(prompt);
-            core.send_prompt_now(owner, session_id, prompt, files, echo);
+            core.send_prompt_now(owner, session_id, prompt, files, echo, waiter);
         });
     }
 
@@ -4030,8 +4055,14 @@ impl Core {
         prompt: Prompt,
         files: Vec<crate::attachments::UploadedFile>,
         echo: bool,
+        waiter: Arc<()>,
     ) {
-        let params = crate::session::prompt_params(&prompt, &owner.wire_id(&session_id));
+        let wire_id = owner.wire_id(&session_id);
+        let params = if echo && owner.label().is_none() {
+            crate::session::interactive_prompt_params(&prompt, &wire_id)
+        } else {
+            crate::session::prompt_params(&prompt, &wire_id)
+        };
         let core = self.clone();
         let store = self.store_for(&session_id);
         let key = session_id.clone();
@@ -4111,6 +4142,26 @@ impl Core {
                 Ok(_) => format!("reply {key} ok"),
                 Err(error) => format!("reply {key} ERR {error}"),
             });
+            {
+                let mut state = core.inner.state.lock();
+                if !state
+                    .prompt_waiters
+                    .get(&key)
+                    .is_some_and(|live| Arc::ptr_eq(live, &waiter))
+                {
+                    return;
+                }
+                state.prompt_waiters.remove(&key);
+            }
+            // A failed waiter on the old HTTP connection is not a server
+            // cancellation. Never settle a replacement wire's resumed run, or
+            // start hidden review prompts from its incomplete transcript.
+            if owner.label().is_none()
+                && (!core.current_owner(&key, &owner)
+                    || (result.is_err() && echo && core.follow_disconnected_run(&key)))
+            {
+                return;
+            }
             core.on_turn_ended(&key, result);
             // The turn's own record, taken when it sealed. Both passes below read it instead of
             // the live state: `on_turn_ended` drains the queue, so by now the state may already
@@ -4146,7 +4197,10 @@ impl Core {
     fn maybe_follow_up(&self, key: &str) {
         let (owner, notes) = {
             let mut state = self.inner.state.lock();
-            if !state.advisor || state.in_flight.contains(key) {
+            if !state.advisor
+                || state.in_flight.contains(key)
+                || state.interrupted_sessions.contains(key)
+            {
                 return;
             }
             let is_dev = state
@@ -4277,6 +4331,7 @@ impl Core {
             // streaming" marker. Its rows are not in our store, so this turn
             // must NOT be allowed to declare the cache current (below).
             let remote_touched = state.touched_during_turn.remove(key);
+            state.unstreamed_runs.remove(key);
             let ignored = if !state.in_flight.remove(key) {
                 // A CLEAN end still means "this chat's transcript is settled". The
                 // turn can be released before its reply arrives (`turn_lost` marks
@@ -4992,6 +5047,9 @@ impl Core {
                     .await
                     .ok()
                     .and_then(|reply| reply.get("session").cloned());
+            if !core.current_owner(&session_id, &owner) {
+                return;
+            }
             // The same reply carries the live run (goose 1.62). Seed it before the resync
             // decision so a chat whose turn is running elsewhere reads as busy here —
             // Stop/Steer available, sends steered rather than rejected (grouse#62).
@@ -5108,8 +5166,8 @@ impl Core {
                 &store,
                 &key,
                 &cwd,
-                false,
-                true,
+                crate::session::ReplayAsk::for_mode(false, true),
+                crate::session::ReplayIntent::Observe,
             )
             .await
             {
@@ -5627,6 +5685,15 @@ impl Core {
 }
 
 impl crate::session::DispatchHost for Core {
+    fn goose_metadata(&self, key: &str, goose: &Value) {
+        let listener = self.inner.fork_listener.read().clone();
+        if let Some(listener) = listener {
+            fork::publish_metadata(listener.as_ref(), key, goose);
+        }
+        if let Some(value) = goose.get("interruptedRun") {
+            self.reconcile_interruption(key, value);
+        }
+    }
     fn display_id(&self, wire: &str) -> String {
         crate::session::display_id(None, wire)
     }
@@ -5647,7 +5714,11 @@ impl crate::session::DispatchHost for Core {
             // and the only one that still arrives when the response is lost.
             // The run-end is claimed once (`active_runs` held a live id), so a
             // bare title update cannot end anything.
-            let ended = self.inner.state.lock().active_runs.remove(&key);
+            let ended = {
+                let mut state = self.inner.state.lock();
+                state.unstreamed_runs.remove(&key);
+                state.active_runs.remove(&key)
+            };
             if let Some(ended) = ended {
                 // Remember WHICH run ended: a later `session_info_update` that
                 // repeats this id must not re-arm a dead turn (see `ended_runs`).
@@ -5670,6 +5741,10 @@ impl crate::session::DispatchHost for Core {
                     self.note(format!("run-start {key} run={run_id} IGNORED (ended)"));
                     return;
                 }
+                // A rebind announces its live id before the load reply,
+                // even if it is blocked on a question and has no text yet.
+                state.unstreamed_runs.remove(&key);
+                state.interrupted_sessions.remove(&key);
                 state.active_runs.insert(key.clone(), run_id.clone());
                 // A run id is a turn in flight, whoever started it. Without this
                 // the CORE would not know the turn exists, and the end-of-turn

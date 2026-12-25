@@ -4,28 +4,11 @@
 //! The facade, records and shared state stay in `lib.rs`; this module
 //! contributes inherent `impl Core` methods only.
 //!
-//! goose streams a turn to the connection that sent its prompt, and to no one
-//! else. A client that opens the chat while that turn runs — the same user on
-//! another device — is told one thing, by `session/info`: a run id. Nothing
-//! arrives after that: no rows, and no end.
-//!
-//! Measured against a live server on 2026-12-09 with two connections: the second
-//! adopted the run on open, showed the chat as working, and was still showing it
-//! 150 s later, long after the first connection had gone and the server had
-//! dropped the run. Only reopening the chat cleared it.
-//!
-//! So an adopted run is FOLLOWED by asking again: the same probe every
-//! [`FOLLOW_EVERY`]. While the run is live, messages goose has persisted since the
-//! last look (it saves each one as it completes) are merged in, so the turn's
-//! steps appear as they finish. When the server stops reporting the run, the
-//! tail is merged one last time and the turn ends exactly as the server's own
-//! run-end notification would have ended it.
-//!
-//! Also measured that day: goose CANCELS a run when the connection that started
-//! it closes, and keeps nothing of the unfinished reply. A client that drops
-//! mid-turn on the main wire therefore has no run to come back to; this module
-//! is for a run on another connection (a second device, or a roam peer whose
-//! own link to goose stayed up).
+//! The fork can hand a live HTTP run to the client that loads its chat.
+//! Keep a run busy across transport loss until that rebind or a server probe
+//! establishes what happened. Legacy servers and turns owned by another device
+//! may only expose session/info. Follow those by polling and merging persisted
+//! rows, without taking over the stream in a background refresh.
 
 use super::*;
 
@@ -41,6 +24,57 @@ struct RunProbe {
 }
 
 impl Core {
+    /// A persisted crash marker is authoritative only for the matching run.
+    /// A live id announced by a newer transport always wins.
+    pub(crate) fn reconcile_interruption(&self, key: &str, value: &Value) {
+        let mut state = self.inner.state.lock();
+        if value.is_null() {
+            state.interrupted_sessions.remove(key);
+            return;
+        }
+        let Some(run) = value
+            .get("runId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+        else {
+            return;
+        };
+        if !state.active_runs.contains_key(key) {
+            state.interrupted_sessions.insert(key.to_string());
+            return;
+        }
+        if state.unstreamed_runs.get(key).map(String::as_str) != Some(run) {
+            return;
+        }
+        state.interrupted_sessions.insert(key.to_string());
+        state.active_runs.remove(key);
+        state.unstreamed_runs.remove(key);
+        state.ended_runs.insert(key.to_string(), run.to_string());
+        drop(state);
+        self.inner
+            .listener
+            .on_active_run(key.to_string(), String::new());
+        self.finish_turn(key, "interrupted", true);
+    }
+
+    /// A socket closing isn't a run end. An already acknowledged HTTP turn
+    /// can be rebound, including one this client adopted on an earlier open.
+    pub(crate) fn follow_disconnected_run(&self, key: &str) -> bool {
+        if key.starts_with(crate::session::ROAM_PREFIX) {
+            return false;
+        }
+        let run = {
+            let state = self.inner.state.lock();
+            if state.user_disconnect || state.advisor_followup.contains(key) {
+                return false;
+            }
+            state.active_runs.get(key).cloned()
+        };
+        let Some(run) = run else { return false };
+        self.follow_adopted_run(key, &run);
+        true
+    }
+
     /// Follow `run`, which a probe found running in `key`, until it ends.
     ///
     /// Only for a run nothing streams to this client. The first live row that
@@ -49,11 +83,17 @@ impl Core {
     /// replayed tail over rows that are still being written would cut off the
     /// message in progress (it is not on the server until it finishes).
     pub(crate) fn follow_adopted_run(&self, key: &str, run: &str) {
-        self.inner
-            .state
-            .lock()
-            .unstreamed_runs
-            .insert(key.to_string(), run.to_string());
+        {
+            let mut state = self.inner.state.lock();
+            if state.active_runs.get(key).map(String::as_str) != Some(run)
+                || state.unstreamed_runs.get(key).map(String::as_str) == Some(run)
+            {
+                return;
+            }
+            state
+                .unstreamed_runs
+                .insert(key.to_string(), run.to_string());
+        }
         self.note(format!(
             "run-follow {key} run={run}: no stream here, asking every {}s",
             FOLLOW_EVERY.as_secs()
@@ -98,8 +138,11 @@ impl Core {
             if !self.follows(key, run) {
                 return;
             }
-            // A failed probe says nothing about the run. A link that is down ends
-            // the turn itself if it stays down (`turn_lost`).
+            // A reconnect's load hands off the stream before Ready. Let it
+            // finish first, and never interpret a failed probe as a run end.
+            if !key.starts_with(crate::session::ROAM_PREFIX) && !self.connected() {
+                continue;
+            }
             let Some(probe) = self.probe_run(key).await else {
                 continue;
             };
@@ -156,6 +199,9 @@ impl Core {
             crate::session::request(owner.as_ref(), "_goose/unstable/session/info", params)
                 .await
                 .ok()?;
+        if !self.current_owner(key, &owner) {
+            return None;
+        }
         let session = reply.get("session")?;
         Some(RunProbe {
             declared: crate::session::dispatch::declared_run_in_info(session)?,
@@ -193,14 +239,22 @@ impl Core {
                     .unwrap_or_default()
             }
         };
-        if cwd.is_empty() {
+        if cwd.is_empty() || !self.follows_a_run(key) {
             return false;
         }
         owner.reset_replay_gates();
         let store = self.store_for(key);
-        crate::session::replay_session(owner.as_ref(), self, &store, key, &cwd, false, true)
-            .await
-            .is_ok()
+        crate::session::replay_session(
+            owner.as_ref(),
+            self,
+            &store,
+            key,
+            &cwd,
+            crate::session::ReplayAsk::for_mode(false, true),
+            crate::session::ReplayIntent::Observe,
+        )
+        .await
+        .is_ok()
     }
 
     /// The store now holds what `probe` counted: the same bookkeeping the stamp

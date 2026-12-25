@@ -1,6 +1,6 @@
 <resources>
     <!-- Single-language by design; extraction is for hygiene, not i18n. -->
-    <string name="app_name">Grouse</string>
+    <string name="app_name">Grouse Phoenix</string>
     <string name="new_chat">New chat</string>
     <string name="new_chat_long">Start a new Grouse chat</string>
     <string name="tile_label">Ask Grouse</string>
@@ -22,9 +22,9 @@
     <string name="working_directory_prompt">Working directory for the new chat (absolute path):</string>
     <string name="cwd_placeholder">e.g. /home/you/projects/foo</string>
     <string name="verify_server_certificate">Verify server certificate</string>
-    <string name="cert_note">On by default; disable only for a self-signed tailnet host.</string>
-    <string name="ca_certificate">CA certificate (PEM, optional)</string>
-    <string name="ca_certificate_hint">Trust this private CA in addition to public roots</string>
+    <string name="cert_note">Keep verification on. For a self-signed server, enter its trusted certificate pin below.</string>
+    <string name="ca_certificate">CA certificate or SHA-256 pin (optional)</string>
+    <string name="ca_certificate_hint">Enter a private CA in PEM format or the sha256/… pin from Goose Desktop. Leave blank for public certificates.</string>
     <string name="connect">Connect</string>
 
     <!-- ChatScreen -->

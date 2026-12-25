@@ -28,7 +28,8 @@ This file is the ledger that makes that impossible to do quietly. Two rules:
   itself compile-guarded: it destructures every guarded record (`Item`,
   `ToolCall`, `SubagentStep`, `UploadedFile`, `SessionSummary`, `ConfigOption`,
   `ConfigChoice`, `PermissionRequest`, `PermissionOption`, `ProjectSummary`,
-  `ActiveWork`, `SessionOwner`) with **no `..` rest** and matches the enums
+  `ActiveWork`, `SessionOwner` and the optional fork records below) with
+  **no `..` rest** and matches the enums
   (`TranscriptOp`, `ItemKind`, `PromptBlock`, `FileEvent`) with **no `_` arm**;
   `FileEvent`'s fields shared by all three variants have their own exhaustive
   destructuring guard. Adding a field or a variant breaks the core build until
@@ -50,13 +51,10 @@ This file is the ledger that makes that impossible to do quietly. Two rules:
   happen by accident, and the number is the ratchet's teeth: it can be lowered
   any time for free, and raising it is a decision someone signs.
 
-`LISTENER_EVENTS`/`LISTENER_SIGNATURES` and `UNSTABLE_LISTENER_SIGNATURES` in
-`surface.rs` are the hand-kept lists (both listener traits have default bodies,
-so an added `fn on_*` — or a changed payload type behind the same name —
-compiles without noticing); the checker parses both traits out of `lib.rs` and
-compares normalized signatures, so a C ABI trampoline built for an old payload
-cannot pass parity by name alone. Only the first two are ledger ids; the
-unstable signature list is an arity ratchet, not a client surface to dispose.
+The checker compares `LISTENER_EVENTS` and `LISTENER_SIGNATURES` with
+`CoreListener`, and `UNSTABLE_LISTENER_SIGNATURES` with `GrouseUnstableListener`.
+The event names supply ledger IDs. Comparing normalized signatures also catches
+payload changes behind unchanged names.
 
 The checker tests itself: `python3 scripts/check-parity.py --self-test` feeds it
 a missing row, a rotted row, a dead anchor, a traversal/absolute anchor, a
@@ -73,9 +71,23 @@ both directions of pin drift, and fails if any of them stops being caught.
   compiler knows your chip exists. They are the part of this ledger that relies
   on the reviewer, and they are why the rule above is a policy and not a test.
 
+## Optional Goose fork features
+
+This fork targets Android. The desktop keeps its existing C ABI and shared
+activity panel. The experimental macOS client has no fork UI and is outside
+the checker's active client list. Android opts in through `ForkListener` for
+team inspection, timed goals and recovery after a run stops unexpectedly.
+The existing `CoreListener` interface stays unchanged.
+
+The record guards cover `AgentTeam`, `AgentWorker`, `AgentActivity`, `TimedGoal`,
+`GoalCheckpoint` and `InterruptedRun`. Implementing the required `ForkListener`
+methods in a compile-time guard catches signature changes and new callbacks.
+A unit test compares the method names to the `fork_listener.*` ledger IDs.
+
 ## The ledger
 
-Anchors are `file#token`; `+` joins more than one (all must resolve). Roots:
+Each `file#token` anchor uses a path relative to the client root. When a cell
+joins anchors with `+`, every anchor must resolve.
 
 android root = clients/android/app/src/main/java/id/gauvin/grouse
 desktop root = clients/desktop
@@ -85,7 +97,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 35
+excluded = 91
 
 | surface | android | desktop |
 |---|---|---|
@@ -224,6 +236,63 @@ excluded = 35
 | `artifact.item_id` | yes: Drawer.kt#it.itemId | yes: src/manager.cpp#value(QStringLiteral("item_id")) |
 | `artifact.seq` | yes: Drawer.kt#it.seq | yes: src/manager.cpp#value(QStringLiteral("seq")) |
 | `artifact.preview` | excluded: no inline image preview on the phone yet — images are listed by name and size; the transcript's own image rows still render them | yes: ui/ArtifactsDialog.qml#modelData.preview |
+| `goal_checkpoint.round` | yes: TimedGoals.kt#checkpoint.round | excluded: Desktop receives no checkpoint history via its C ABI |
+| `goal_checkpoint.phase` | yes: TimedGoals.kt#checkpoint.phase | excluded: Desktop receives no checkpoint history via its C ABI |
+| `goal_checkpoint.at` | yes: TimedGoals.kt#checkpoint.at | excluded: Desktop receives no checkpoint history via its C ABI |
+| `goal_checkpoint.summary` | yes: TimedGoals.kt#checkpoint.summary | excluded: Desktop receives no checkpoint history via its C ABI |
+| `timed_goal.objective` | yes: TimedGoals.kt#goal.objective | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.status` | yes: TimedGoals.kt#goal.status | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.phase` | yes: TimedGoals.kt#goal.phase | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.deadline` | yes: TimedGoals.kt#goal.deadline | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.duration_secs` | yes: TimedGoals.kt#goal.durationSecs | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.remaining_secs` | yes: TimedGoals.kt#goal.remainingSecs | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.rounds` | yes: TimedGoals.kt#goal.rounds | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.checkpoints` | yes: TimedGoals.kt#goal.checkpoints | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `timed_goal.reason` | yes: TimedGoals.kt#goal.reason | excluded: Desktop keeps the shared chat ABI without the Android goal subscription |
+| `interrupted_run.run_id` | yes: GooseChat.kt#interruption.runId | excluded: Desktop receives no interruption report via its C ABI |
+| `interrupted_run.started_at` | yes: GooseChat.kt#interruption.startedAt | excluded: Desktop receives no interruption report via its C ABI |
+| `interrupted_run.reason` | yes: GooseChat.kt#interruption.reason | excluded: Desktop receives no interruption report via its C ABI |
+| `agent_worker.id` | yes: TeamPanel.kt#worker.id | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.parent_id` | yes: TeamPanel.kt#worker.parentId | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.title` | yes: TeamPanel.kt#worker.title | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.role` | yes: TeamPanel.kt#worker.role | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.acceptance` | yes: TeamPanel.kt#worker.acceptance | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.background` | yes: TeamPanel.kt#worker.background | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.external` | yes: TeamPanel.kt#worker.external | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.status` | yes: TeamPanel.kt#worker.status | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.outcome` | yes: TeamPanel.kt#worker.outcome | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.provider` | yes: TeamPanel.kt#worker.provider | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.model` | yes: TeamPanel.kt#worker.model | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.created_at` | yes: TeamPanel.kt#worker.createdAt | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.updated_at` | yes: TeamPanel.kt#worker.updatedAt | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.tokens` | yes: TeamPanel.kt#worker.tokens | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.tool_count` | yes: TeamPanel.kt#worker.toolCount | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.active_tool` | yes: TeamPanel.kt#worker.activeTool | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.result` | yes: TeamPanel.kt#worker.result | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.note` | yes: TeamPanel.kt#worker.note | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.depends_on` | yes: TeamPanel.kt#worker.dependsOn | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.files` | yes: TeamPanel.kt#worker.files | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.can_cancel` | yes: TeamPanel.kt#worker.canCancel | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_worker.can_steer` | yes: TeamPanel.kt#worker.canSteer | excluded: Desktop uses the shared ActiveWork view without worker snapshots |
+| `agent_activity.id` | yes: TeamPanel.kt#activity.id | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `agent_activity.kind` | yes: TeamPanel.kt#activity.kind | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `agent_activity.text` | yes: TeamPanel.kt#activity.text | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `agent_activity.timestamp` | yes: TeamPanel.kt#activity.timestamp | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `agent_activity.tool_name` | yes: TeamPanel.kt#activity.toolName | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `agent_activity.tool_call_id` | yes: TeamPanel.kt#activity.toolCallId | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `agent_team.workers` | yes: TeamPanel.kt#team.workers | excluded: Desktop keeps its ActiveWork panel without the Android team subscription |
+| `agent_team.activity` | yes: TeamPanel.kt#team.activity | excluded: Desktop keeps its ActiveWork panel without the Android team subscription |
+| `agent_team.truncated` | yes: TeamPanel.kt#team.truncated | excluded: Desktop keeps its ActiveWork panel without the Android team subscription |
+| `fork_listener.on_goal` | yes: ConnectionManager.kt#override fun onGoal | excluded: ForkListener is opt-in on Android and adds no C ABI callback |
+| `fork_listener.on_interrupted_run` | yes: ConnectionManager.kt#override fun onInterruptedRun | excluded: ForkListener is opt-in on Android and adds no C ABI callback |
+| `fork_listener.on_team` | yes: ConnectionManager.kt#override fun onTeam | excluded: ForkListener is opt-in on Android and adds no C ABI callback |
+| `fork_listener.on_worker_control` | yes: ConnectionManager.kt#override fun onWorkerControl | excluded: ForkListener is opt-in on Android and adds no C ABI callback |
+| `ui.agent-team` | yes: ChatOverlays.kt#TeamWorkspace(cm + GooseChat.kt#cm.controlWorker + TeamPanel.kt#fun TeamPanel | excluded: The desktop work panel has no fork-specific inspection or control channel |
+| `ui.timed-goal` | yes: ChatComposer.kt#TimedGoalMenu + TimedGoals.kt#fun GoalProgress + GooseChat.kt#cm.goalCommand | excluded: The native timer and checkpoint controls are scoped to Android |
+| `ui.interruption-recovery` | yes: ChatScreen.kt#GoalAndRecovery(cm + GooseChat.kt#Draft continuation | excluded: The desktop C ABI supplies no interruption report to drive recovery actions |
+| `ui.agent-question` | yes: ChatScreen.kt#QuestionAnswer(question + ChatScreen.kt#QuestionDeadline + Notifier.kt#fun postQuestion | excluded: Desktop renders shared elicitation forms without Android deadlines or notifications |
+| `ui.chat-delete` | yes: ConnectScreens.kt#DeleteSessionDialog(cm + Drawer.kt#fun DeleteSessionDialog | yes: ui/main.qml#Mgr.deleteSession |
+| `ui.chat-running-marker` | yes: ConnectScreens.kt#cm.runningElsewhere + Drawer.kt#cm.runningElsewhere | excluded: Desktop tracks runs in its controller without a running badge in the session list |
 | `ui.chat-file-card` | yes: ChatScreen.kt#fun SharedFileRow | yes: ui/FileCard.qml#objectName: "cardName" |
 | `ui.fileInlineImage` | yes: Files.kt#fun isInlineImage | yes: ui/ImageCard.qml#objectName: "cardImage" |
 | `ui.chat-attachment-card` | yes: Files.kt#AttachmentCard | yes: ui/AttachmentCard.qml#objectName: "cardName" |
@@ -268,7 +337,7 @@ excluded = 35
 | `ui.new-issue` | yes: MyDayScreen.kt#cm.newIssue | yes: ui/MyDayPage.qml#Mgr.newIssue |
 | `ui.prepared-send` | yes: MyDayScreen.kt#onVerdict("send") | yes: ui/SendDialog.qml#Mgr.sendPrepared |
 | `ui.assistant-board` | yes: AssistantBoard.kt#boardSummary | yes: ui/AssistantBoard.qml#Mgr.openMyDay |
-| `ui.ca-cert` | yes: ConnectScreens.kt#cm.store.caCertPem | yes: ui/SettingsDialog.qml#caCertDialog |
+| `ui.ca-cert` | yes: ConnectScreens.kt#cm.store.caCertPem = caCert.trim() | yes: ui/SettingsDialog.qml#caCertDialog |
 | `ui.drawer-search` | yes: Drawer.kt#fun DrawerSearchField | yes: ui/main.qml#Mgr.sessionsModel.setFilter |
 | `ui.vision-warning` | yes: ChatScreen.kt#showVisionWarn = true | yes: ui/ChatPage.qml#visionWarnDialog.open() |
 | `ui.assistant-briefing-health` | yes: ChatTopBar.kt#briefingHealthy | excluded: the dot reads the PHONE's own record of briefings it received by push; the desktop receives no push from the assistant scheduler, so it has no age to draw — a made-up green would be worse than none |
