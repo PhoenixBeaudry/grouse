@@ -2838,6 +2838,15 @@ impl Core {
             .find(|peer| peer.label() == label)
             .cloned();
         let Some(peer) = peer else { return };
+        // A raw peer session id (no `roam:<label>:` prefix) reaches here from
+        // the legacy `roam_open_session` shape; normalize it to the display id
+        // the hub, the gate and the peer's load all key on. A raw key displayed
+        // here would never match the store that load paints into.
+        let session_id = if session_id.starts_with(crate::session::ROAM_PREFIX) {
+            session_id
+        } else {
+            format!("roam:{label}:{session_id}")
+        };
         *self.inner.active_peer_label.write() = Some(label.to_string());
         // The store is the single display source; the peer paints into it.
         let store = self.inner.hub.display(&session_id);

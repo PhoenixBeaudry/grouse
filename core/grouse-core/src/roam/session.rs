@@ -299,7 +299,22 @@ impl RoamPeer {
                 inner.session_cwds.insert(raw.clone(), cwd.clone());
             }
         }
-        let store = self.hub.display(&key);
+        // Only the chat on screen may take the display gate. Every user-intent
+        // path (a tap via `Core::open_on_peer`, a reload via `refresh_session`)
+        // calls `hub.display` synchronously BEFORE queueing this load, so the key
+        // is already displayed here; if it is not, the reader switched away
+        // after the command was queued (roam link down, tap queued, then a
+        // container chat opened). The load still runs — into the session's own
+        // store, where the gate keeps it silent and the green dot records the
+        // new content — but the display and every open announcement stay with
+        // the chat on screen (gh#138: claiming the gate for an off-screen
+        // session gate-drops the visible chat's rows until a reload).
+        let claim_display = self.hub.is_displayed(&key);
+        let store = if claim_display {
+            self.hub.display(&key)
+        } else {
+            self.hub.store(&key)
+        };
         if live_turn {
             // The client cleared its rows when it asked for this session, so the
             // store has to be painted back to it. Then bind LOCALLY, with no
@@ -309,13 +324,15 @@ impl RoamPeer {
             // arriving for it (gh#111: a chat reopened mid-turn lost the CoT,
             // tool rows and reply tail streamed in that window). The main
             // wire's live-turn open binds locally the same way.
-            store.repaint_window();
-            self.emit_status("ready");
-            let config = self.host.session_config(&key);
-            if !config.is_empty() {
-                self.host.config(&key, config);
+            if claim_display {
+                store.repaint_window();
+                let config = self.host.session_config(&key);
+                if !config.is_empty() {
+                    self.host.config(&key, config);
+                }
+                self.report_session_opened(&key);
             }
-            self.report_session_opened(&key);
+            self.emit_status("ready");
             return Ok(());
         }
         let incomplete = self.host.is_incomplete(&key);
@@ -351,23 +368,29 @@ impl RoamPeer {
                 // Bind complete: one shared open-success event, under the
                 // prefixed id the UI routes by. The reconnect resume goes
                 // through this same function, so it notifies too.
-                self.report_session_opened(&key);
+                if claim_display {
+                    self.report_session_opened(&key);
+                }
             }
             Err(error) => {
                 // The tapped session is stale/archived — do NOT quietly proxy
                 // it with a fresh session on the peer: the user asked for THIS
                 // session, and a blank replacement is the defect (grouse#19).
-                // Keep the painted cache and report against the prefixed id.
+                // Keep the painted cache and report against the prefixed id —
+                // but only when the chat is on screen; a background load that
+                // failed must not surface an error over another chat.
                 {
                     let mut inner = self.inner.lock();
                     inner.open_session_id = None;
                     inner.open_session_mode = None;
                     inner.open_session_listed = false;
                 }
-                self.listener.on_session_open_failed(
-                    format!("roam:{}:{}", self.label, raw),
-                    format!("session/load failed: {error}"),
-                );
+                if claim_display {
+                    self.listener.on_session_open_failed(
+                        format!("roam:{}:{}", self.label, raw),
+                        format!("session/load failed: {error}"),
+                    );
+                }
             }
         }
         Ok(())
