@@ -40,6 +40,11 @@ impl ForkListener for Subscriber {
     ) {
         self.emit(json!({"event":"team","sessionId":session_id,"workerId":worker_id,"team":team,"error":error}));
     }
+    fn on_compute_cancel(&self, session_id: String, job_id: String, error: Option<String>) {
+        self.emit(
+            json!({"event":"computeCancel","sessionId":session_id,"jobId":job_id,"error":error}),
+        );
+    }
     fn on_worker_control(
         &self,
         session_id: String,
@@ -68,6 +73,22 @@ pub extern "C" fn grouse_get_team(h: *mut c_void, session: *const c_char, worker
             handle(h)
                 .core
                 .get_team(session.to_owned(), c_param(worker).map(str::to_owned));
+        }
+    }))
+    .ok();
+}
+
+#[no_mangle]
+pub extern "C" fn grouse_cancel_compute(
+    h: *mut c_void,
+    session: *const c_char,
+    job: *const c_char,
+) {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let (Some(session), Some(job)) = (c_param(session), c_param(job)) {
+            handle(h)
+                .core
+                .cancel_compute(session.to_owned(), job.to_owned());
         }
     }))
     .ok();

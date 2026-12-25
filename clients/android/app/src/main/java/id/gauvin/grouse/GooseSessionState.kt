@@ -32,7 +32,35 @@ internal data class TeamSnapshot(
         if (id == query.workerId) team else team?.copy(activity = emptyList(), truncated = false)
 }
 
+internal data class ComputeAction(val sessionId: String, val jobId: String)
+
 internal class GooseSessionState {
+    var cancelling by mutableStateOf<ComputeAction?>(null)
+        private set
+    var cancelError by mutableStateOf<String?>(null)
+        private set
+
+    fun beginCancel(action: ComputeAction): Boolean {
+        val current = snapshot(action.sessionId) ?: return false
+        if (cancelling != null || current.error != null ||
+            current.team?.compute?.jobs.orEmpty().none { it.id == action.jobId && it.activeJob() }) return false
+        cancelling = action
+        cancelError = null
+        return true
+    }
+
+    fun cancelResult(action: ComputeAction, error: String?) {
+        if (cancelling != action) return
+        cancelling = null
+        cancelError = error
+        refreshTeam()
+    }
+
+    private fun clearCancel() {
+        cancelling = null
+        cancelError = null
+    }
+
     private val goals = mutableStateMapOf<String, TimedGoal>()
     private val interruptions = mutableStateMapOf<String, InterruptedRun>()
     private var snapshot by mutableStateOf<TeamSnapshot?>(null)
@@ -62,6 +90,7 @@ internal class GooseSessionState {
 
     // The Rust core suppresses replies for chats that are no longer on screen.
     fun display(sessionId: String) {
+        if (snapshot?.query?.sessionId != sessionId) clearCancel()
         if (pending?.sessionId != sessionId) pending = null
     }
 
@@ -85,6 +114,7 @@ internal class GooseSessionState {
     fun refreshTeam() { refresh++ }
 
     fun disconnected(peer: String?) {
+        if (ConnectionManager.roamPeer(snapshot?.query?.sessionId) == peer) clearCancel()
         if (pending?.let { ConnectionManager.roamPeer(it.sessionId) == peer } == true) pending = null
         // On reconnect probe even a previously unsupported server. Keep the most recent
         // successful roster read-only until the fresh response arrives.
@@ -94,6 +124,7 @@ internal class GooseSessionState {
     }
 
     fun forget(sessionId: String) {
+        if (snapshot?.query?.sessionId == sessionId) clearCancel()
         if (pending?.sessionId == sessionId) pending = null
         if (snapshot?.query?.sessionId == sessionId) snapshot = null
         goals.remove(sessionId)
@@ -101,6 +132,7 @@ internal class GooseSessionState {
     }
 
     fun forgetMainServer() {
+        if (snapshot?.query?.sessionId?.startsWith("roam:") == false) clearCancel()
         if (lastSteer?.first?.sessionId?.startsWith("roam:") == false) lastSteer = null
         goals.keys.filterNot { it.startsWith("roam:") }.forEach { goals.remove(it) }
         interruptions.keys.filterNot { it.startsWith("roam:") }.forEach { interruptions.remove(it) }
@@ -117,7 +149,9 @@ internal fun teamRefreshDelayMs(
 ): Long? = when {
     snapshot == null || snapshot.unsupported -> null
     snapshot.error != null -> if (busy || panelOpen) 2_000L shl failures.coerceIn(0, 4) else null
+    snapshot.team?.compute?.jobs?.any { it.activeJob() } == true -> 1_500L
     snapshot.team?.workers?.any { it.isActive() } == true -> 1_500L
+    panelOpen && snapshot.team?.compute != null -> 3_000L
     busy -> 3_000L
     panelOpen -> 5_000L
     else -> null

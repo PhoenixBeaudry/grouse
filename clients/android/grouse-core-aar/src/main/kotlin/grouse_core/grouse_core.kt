@@ -807,6 +807,9 @@ internal interface UniffiCallbackInterfaceForkListenerMethod2 : com.sun.jna.Call
     fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`team`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceForkListenerMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`jobId`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceForkListenerMethod4 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFileSourceMethod0 : com.sun.jna.Callback {
@@ -1000,14 +1003,15 @@ internal open class UniffiVTableCallbackInterfaceGrouseUnstableListener(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onGoal", "onInterruptedRun", "onTeam", "onWorkerControl")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onGoal", "onInterruptedRun", "onTeam", "onComputeCancel", "onWorkerControl")
 internal open class UniffiVTableCallbackInterfaceForkListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
     @JvmField internal var `onGoal`: UniffiCallbackInterfaceForkListenerMethod0? = null,
     @JvmField internal var `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1? = null,
     @JvmField internal var `onTeam`: UniffiCallbackInterfaceForkListenerMethod2? = null,
-    @JvmField internal var `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+    @JvmField internal var `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+    @JvmField internal var `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod4? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -1015,8 +1019,9 @@ internal open class UniffiVTableCallbackInterfaceForkListener(
         `onGoal`: UniffiCallbackInterfaceForkListenerMethod0? = null,
         `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1? = null,
         `onTeam`: UniffiCallbackInterfaceForkListenerMethod2? = null,
-        `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod3? = null,
-    ): UniffiVTableCallbackInterfaceForkListener(`uniffiFree`,`uniffiClone`,`onGoal`,`onInterruptedRun`,`onTeam`,`onWorkerControl`,), Structure.ByValue
+        `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+        `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod4? = null,
+    ): UniffiVTableCallbackInterfaceForkListener(`uniffiFree`,`uniffiClone`,`onGoal`,`onInterruptedRun`,`onTeam`,`onComputeCancel`,`onWorkerControl`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceForkListener) {
         `uniffiFree` = other.`uniffiFree`
@@ -1024,6 +1029,7 @@ internal open class UniffiVTableCallbackInterfaceForkListener(
         `onGoal` = other.`onGoal`
         `onInterruptedRun` = other.`onInterruptedRun`
         `onTeam` = other.`onTeam`
+        `onComputeCancel` = other.`onComputeCancel`
         `onWorkerControl` = other.`onWorkerControl`
     }
 
@@ -1242,6 +1248,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_grouse_core_checksum_method_core_unarchive_session(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_window(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_core_cancel_compute(
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_control_worker(
     ): Int
@@ -1463,6 +1471,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_forklistener_on_team(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_compute_cancel(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_forklistener_on_worker_control(
     ): Int
     external fun ffi_grouse_core_uniffi_contract_version(
@@ -1651,6 +1661,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_window(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_grouse_core_fn_method_core_cancel_compute(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`jobId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_grouse_core_fn_method_core_control_worker(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`instruction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_get_team(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2152,6 +2164,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_core_window() and 0xFFFF) != 53063) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_grouse_core_checksum_method_core_cancel_compute() and 0xFFFF) != 28385) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_grouse_core_checksum_method_core_control_worker() and 0xFFFF) != 755) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2482,7 +2497,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_team() and 0xFFFF) != 28625) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_worker_control() and 0xFFFF) != 15770) {
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_compute_cancel() and 0xFFFF) != 60719) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_worker_control() and 0xFFFF) != 35038) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -3664,6 +3682,8 @@ public interface CoreInterface {
      * The pagination cursor for the displayed session.
      */
     fun `window`(): TranscriptWindow
+    
+    fun `cancelCompute`(`sessionId`: kotlin.String, `jobId`: kotlin.String)
     
     fun `controlWorker`(`sessionId`: kotlin.String, `workerId`: kotlin.String, `action`: kotlin.String, `instruction`: kotlin.String?)
     
@@ -5371,6 +5391,20 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     }
     )
     }
+    
+
+    override fun `cancelCompute`(`sessionId`: kotlin.String, `jobId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_cancel_compute(
+        it,
+        
+        FfiConverterString.lower(`sessionId`),
+        FfiConverterString.lower(`jobId`),_status)
+}
+    }
+    
     
 
     override fun `controlWorker`(`sessionId`: kotlin.String, `workerId`: kotlin.String, `action`: kotlin.String, `instruction`: kotlin.String?)
@@ -7642,6 +7676,8 @@ data class AgentTeam (
     var `activity`: List<AgentActivity>
     , 
     var `truncated`: kotlin.Boolean
+    , 
+    var `compute`: ComputeSnapshot?
     
 ){
     
@@ -7661,19 +7697,22 @@ public object FfiConverterTypeAgentTeam: FfiConverterRustBuffer<AgentTeam> {
             FfiConverterSequenceTypeAgentWorker.read(buf),
             FfiConverterSequenceTypeAgentActivity.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeComputeSnapshot.read(buf),
         )
     }
 
     override fun allocationSize(value: AgentTeam) = (
             FfiConverterSequenceTypeAgentWorker.allocationSize(value.`workers`) +
             FfiConverterSequenceTypeAgentActivity.allocationSize(value.`activity`) +
-            FfiConverterBoolean.allocationSize(value.`truncated`)
+            FfiConverterBoolean.allocationSize(value.`truncated`) +
+            FfiConverterOptionalTypeComputeSnapshot.allocationSize(value.`compute`)
     )
 
     override fun write(value: AgentTeam, buf: ByteBuffer) {
             FfiConverterSequenceTypeAgentWorker.write(value.`workers`, buf)
             FfiConverterSequenceTypeAgentActivity.write(value.`activity`, buf)
             FfiConverterBoolean.write(value.`truncated`, buf)
+            FfiConverterOptionalTypeComputeSnapshot.write(value.`compute`, buf)
     }
 }
 
@@ -7909,6 +7948,273 @@ public object FfiConverterTypeArtifact: FfiConverterRustBuffer<Artifact> {
             FfiConverterString.write(value.`itemId`, buf)
             FfiConverterUInt.write(value.`seq`, buf)
             FfiConverterString.write(value.`preview`, buf)
+    }
+}
+
+
+
+data class ComputeGpu (
+    var `name`: kotlin.String
+    , 
+    var `totalMib`: kotlin.Long
+    , 
+    var `usedMib`: kotlin.Long
+    , 
+    var `utilizationPct`: kotlin.Double
+    , 
+    var `busy`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeComputeGpu: FfiConverterRustBuffer<ComputeGpu> {
+    override fun read(buf: ByteBuffer): ComputeGpu {
+        return ComputeGpu(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ComputeGpu) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterLong.allocationSize(value.`totalMib`) +
+            FfiConverterLong.allocationSize(value.`usedMib`) +
+            FfiConverterDouble.allocationSize(value.`utilizationPct`) +
+            FfiConverterBoolean.allocationSize(value.`busy`)
+    )
+
+    override fun write(value: ComputeGpu, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterLong.write(value.`totalMib`, buf)
+            FfiConverterLong.write(value.`usedMib`, buf)
+            FfiConverterDouble.write(value.`utilizationPct`, buf)
+            FfiConverterBoolean.write(value.`busy`, buf)
+    }
+}
+
+
+
+data class ComputeJob (
+    var `id`: kotlin.String
+    , 
+    var `sessionId`: kotlin.String
+    , 
+    var `label`: kotlin.String
+    , 
+    var `state`: kotlin.String
+    , 
+    var `gpu`: kotlin.Boolean
+    , 
+    var `ramMib`: kotlin.Long
+    , 
+    var `vramMib`: kotlin.Long
+    , 
+    var `peakRamMib`: kotlin.Long
+    , 
+    var `peakVramMib`: kotlin.Long
+    , 
+    var `requestedRamMib`: kotlin.Long
+    , 
+    var `queuedAt`: kotlin.Long
+    , 
+    var `startedAt`: kotlin.Long?
+    , 
+    var `endedAt`: kotlin.Long?
+    , 
+    var `position`: kotlin.Long?
+    , 
+    var `reason`: kotlin.String?
+    , 
+    var `log`: kotlin.String?
+    , 
+    var `history`: List<ComputeSample>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeComputeJob: FfiConverterRustBuffer<ComputeJob> {
+    override fun read(buf: ByteBuffer): ComputeJob {
+        return ComputeJob(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeComputeSample.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ComputeJob) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`state`) +
+            FfiConverterBoolean.allocationSize(value.`gpu`) +
+            FfiConverterLong.allocationSize(value.`ramMib`) +
+            FfiConverterLong.allocationSize(value.`vramMib`) +
+            FfiConverterLong.allocationSize(value.`peakRamMib`) +
+            FfiConverterLong.allocationSize(value.`peakVramMib`) +
+            FfiConverterLong.allocationSize(value.`requestedRamMib`) +
+            FfiConverterLong.allocationSize(value.`queuedAt`) +
+            FfiConverterOptionalLong.allocationSize(value.`startedAt`) +
+            FfiConverterOptionalLong.allocationSize(value.`endedAt`) +
+            FfiConverterOptionalLong.allocationSize(value.`position`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`) +
+            FfiConverterOptionalString.allocationSize(value.`log`) +
+            FfiConverterSequenceTypeComputeSample.allocationSize(value.`history`)
+    )
+
+    override fun write(value: ComputeJob, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`state`, buf)
+            FfiConverterBoolean.write(value.`gpu`, buf)
+            FfiConverterLong.write(value.`ramMib`, buf)
+            FfiConverterLong.write(value.`vramMib`, buf)
+            FfiConverterLong.write(value.`peakRamMib`, buf)
+            FfiConverterLong.write(value.`peakVramMib`, buf)
+            FfiConverterLong.write(value.`requestedRamMib`, buf)
+            FfiConverterLong.write(value.`queuedAt`, buf)
+            FfiConverterOptionalLong.write(value.`startedAt`, buf)
+            FfiConverterOptionalLong.write(value.`endedAt`, buf)
+            FfiConverterOptionalLong.write(value.`position`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
+            FfiConverterOptionalString.write(value.`log`, buf)
+            FfiConverterSequenceTypeComputeSample.write(value.`history`, buf)
+    }
+}
+
+
+
+data class ComputeSample (
+    var `ramMib`: kotlin.Long
+    , 
+    var `vramMib`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeComputeSample: FfiConverterRustBuffer<ComputeSample> {
+    override fun read(buf: ByteBuffer): ComputeSample {
+        return ComputeSample(
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ComputeSample) = (
+            FfiConverterLong.allocationSize(value.`ramMib`) +
+            FfiConverterLong.allocationSize(value.`vramMib`)
+    )
+
+    override fun write(value: ComputeSample, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`ramMib`, buf)
+            FfiConverterLong.write(value.`vramMib`, buf)
+    }
+}
+
+
+
+data class ComputeSnapshot (
+    var `host`: kotlin.String
+    , 
+    var `ramTotalMib`: kotlin.Long
+    , 
+    var `ramAvailableMib`: kotlin.Long
+    , 
+    var `swapUsedMib`: kotlin.Long
+    , 
+    var `pressurePct`: kotlin.Double
+    , 
+    var `gpu`: ComputeGpu?
+    , 
+    var `jobs`: List<ComputeJob>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeComputeSnapshot: FfiConverterRustBuffer<ComputeSnapshot> {
+    override fun read(buf: ByteBuffer): ComputeSnapshot {
+        return ComputeSnapshot(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalTypeComputeGpu.read(buf),
+            FfiConverterSequenceTypeComputeJob.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ComputeSnapshot) = (
+            FfiConverterString.allocationSize(value.`host`) +
+            FfiConverterLong.allocationSize(value.`ramTotalMib`) +
+            FfiConverterLong.allocationSize(value.`ramAvailableMib`) +
+            FfiConverterLong.allocationSize(value.`swapUsedMib`) +
+            FfiConverterDouble.allocationSize(value.`pressurePct`) +
+            FfiConverterOptionalTypeComputeGpu.allocationSize(value.`gpu`) +
+            FfiConverterSequenceTypeComputeJob.allocationSize(value.`jobs`)
+    )
+
+    override fun write(value: ComputeSnapshot, buf: ByteBuffer) {
+            FfiConverterString.write(value.`host`, buf)
+            FfiConverterLong.write(value.`ramTotalMib`, buf)
+            FfiConverterLong.write(value.`ramAvailableMib`, buf)
+            FfiConverterLong.write(value.`swapUsedMib`, buf)
+            FfiConverterDouble.write(value.`pressurePct`, buf)
+            FfiConverterOptionalTypeComputeGpu.write(value.`gpu`, buf)
+            FfiConverterSequenceTypeComputeJob.write(value.`jobs`, buf)
     }
 }
 
@@ -11496,6 +11802,8 @@ public interface ForkListener {
      */
     fun `onTeam`(`sessionId`: kotlin.String, `workerId`: kotlin.String?, `team`: AgentTeam?, `error`: kotlin.String?)
     
+    fun `onComputeCancel`(`sessionId`: kotlin.String, `jobId`: kotlin.String, `error`: kotlin.String?)
+    
     fun `onWorkerControl`(`sessionId`: kotlin.String, `workerId`: kotlin.String, `action`: kotlin.String, `error`: kotlin.String?)
     
     companion object
@@ -11546,7 +11854,21 @@ internal object uniffiCallbackInterfaceForkListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod3 {
+    internal object `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod3 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`jobId`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onComputeCancel`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterString.lift(`jobId`),
+                    FfiConverterOptionalString.lift(`error`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod4 {
         override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -11580,6 +11902,7 @@ internal object uniffiCallbackInterfaceForkListener {
         `onGoal`,
         `onInterruptedRun`,
         `onTeam`,
+        `onComputeCancel`,
         `onWorkerControl`,
     )
 
@@ -12137,6 +12460,38 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
+    override fun read(buf: ByteBuffer): kotlin.Long? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterLong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Long?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterLong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Long?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -12191,6 +12546,70 @@ public object FfiConverterOptionalTypeAgentTeam: FfiConverterRustBuffer<AgentTea
         } else {
             buf.put(1)
             FfiConverterTypeAgentTeam.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeComputeGpu: FfiConverterRustBuffer<ComputeGpu?> {
+    override fun read(buf: ByteBuffer): ComputeGpu? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeComputeGpu.read(buf)
+    }
+
+    override fun allocationSize(value: ComputeGpu?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeComputeGpu.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ComputeGpu?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeComputeGpu.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeComputeSnapshot: FfiConverterRustBuffer<ComputeSnapshot?> {
+    override fun read(buf: ByteBuffer): ComputeSnapshot? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeComputeSnapshot.read(buf)
+    }
+
+    override fun allocationSize(value: ComputeSnapshot?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeComputeSnapshot.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ComputeSnapshot?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeComputeSnapshot.write(value, buf)
         }
     }
 }
@@ -12515,6 +12934,62 @@ public object FfiConverterSequenceTypeArtifact: FfiConverterRustBuffer<List<Arti
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeArtifact.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeComputeJob: FfiConverterRustBuffer<List<ComputeJob>> {
+    override fun read(buf: ByteBuffer): List<ComputeJob> {
+        val len = buf.getInt()
+        return List<ComputeJob>(len) {
+            FfiConverterTypeComputeJob.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ComputeJob>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeComputeJob.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ComputeJob>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeComputeJob.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeComputeSample: FfiConverterRustBuffer<List<ComputeSample>> {
+    override fun read(buf: ByteBuffer): List<ComputeSample> {
+        val len = buf.getInt()
+        return List<ComputeSample>(len) {
+            FfiConverterTypeComputeSample.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ComputeSample>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeComputeSample.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ComputeSample>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeComputeSample.write(it, buf)
         }
     }
 }

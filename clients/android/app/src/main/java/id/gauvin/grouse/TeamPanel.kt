@@ -102,6 +102,10 @@ private fun WorkerStatus(worker: AgentWorker) {
 @Composable
 internal fun TeamPanel(
     team: AgentTeam?,
+    sessionId: String,
+    onCancelJob: (String) -> Unit,
+    cancellingJob: String?,
+    cancelError: String?,
     selectedWorkerId: String?,
     onSelect: (String?) -> Unit,
     onSteer: (String, String) -> Unit,
@@ -114,6 +118,11 @@ internal fun TeamPanel(
     loadingActivity: Boolean = false,
 ) {
     val workers = team?.workers.orEmpty()
+    val compute = team?.compute
+    var resourcesSelected by rememberSaveable(sessionId, compute != null) {
+        mutableStateOf(compute != null && workers.isEmpty())
+    }
+    val resources = compute != null && resourcesSelected
     val worker = workers.find { it.id == selectedWorkerId }
     val roster = rememberLazyListState()
     ModalBottomSheet(
@@ -135,7 +144,7 @@ internal fun TeamPanel(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        worker?.title?.runText()?.ifBlank { "Agent" } ?: "Agents",
+                        worker?.title?.runText()?.ifBlank { "Agent" } ?: if (compute == null) "Agents" else "Background work",
                         modifier = Modifier.semantics { heading() },
                         style = if (worker == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -152,8 +161,8 @@ internal fun TeamPanel(
                         )
                     }
                 }
-                IconButton(onClick = onRefresh, enabled = enabled) { Icon(Icons.Filled.Refresh, "Refresh agents") }
-                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close agents") }
+                IconButton(onClick = onRefresh, enabled = enabled) { Icon(Icons.Filled.Refresh, "Refresh background work") }
+                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close background work") }
             }
             if (!error.isNullOrBlank()) {
                 Surface(color = MaterialTheme.colorScheme.errorContainer) {
@@ -161,6 +170,16 @@ internal fun TeamPanel(
                         error.runText(), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (compute != null && selectedWorkerId == null) {
+                val jobs = compute.jobs.count { it.activeJob() }
+                TabRow(selectedTabIndex = if (resources) 1 else 0) {
+                    Tab(selected = !resources, onClick = { resourcesSelected = false }, text = { Text("Agents") })
+                    Tab(
+                        selected = resources, onClick = { resourcesSelected = true },
+                        text = { Text(if (jobs == 0) "Resources" else "Resources ($jobs)") },
                     )
                 }
             }
@@ -175,6 +194,9 @@ internal fun TeamPanel(
                         steerAcknowledgement, loadingActivity,
                     )
                 }
+                resources && compute != null -> ComputePanel(
+                    compute, workers, sessionId, enabled && error == null, cancellingJob, cancelError, onCancelJob,
+                )
                 workers.isEmpty() -> EmptyTeamMessage("Agents will appear here when Goose delegates work in this chat.")
                 else -> {
                     // Keep active work at the top, newest first within each group.

@@ -80,10 +80,85 @@ pub struct AgentActivity {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeSample {
+    #[serde(rename = "ramMiB")]
+    pub ram_mib: i64,
+    #[serde(rename = "vramMiB")]
+    pub vram_mib: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeGpu {
+    pub name: String,
+    #[serde(rename = "totalMiB")]
+    pub total_mib: i64,
+    #[serde(rename = "usedMiB")]
+    pub used_mib: i64,
+    pub utilization_pct: f64,
+    pub busy: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeJob {
+    pub id: String,
+    pub session_id: String,
+    pub label: String,
+    pub state: String,
+    pub gpu: bool,
+    #[serde(rename = "ramMiB")]
+    pub ram_mib: i64,
+    #[serde(rename = "vramMiB")]
+    pub vram_mib: i64,
+    #[serde(rename = "peakRamMiB")]
+    pub peak_ram_mib: i64,
+    #[serde(rename = "peakVramMiB")]
+    pub peak_vram_mib: i64,
+    #[serde(rename = "requestedRamMiB")]
+    pub requested_ram_mib: i64,
+    pub queued_at: i64,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
+    pub position: Option<i64>,
+    pub reason: Option<String>,
+    pub log: Option<String>,
+    #[serde(default)]
+    pub history: Vec<ComputeSample>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeSnapshot {
+    pub host: String,
+    #[serde(rename = "ramTotalMiB")]
+    pub ram_total_mib: i64,
+    #[serde(rename = "ramAvailableMiB")]
+    pub ram_available_mib: i64,
+    #[serde(rename = "swapUsedMiB")]
+    pub swap_used_mib: i64,
+    pub pressure_pct: f64,
+    pub gpu: Option<ComputeGpu>,
+    #[serde(default)]
+    pub jobs: Vec<ComputeJob>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
 pub struct AgentTeam {
     pub workers: Vec<AgentWorker>,
     pub activity: Vec<AgentActivity>,
     pub truncated: bool,
+    #[serde(default, deserialize_with = "optional_compute")]
+    pub compute: Option<ComputeSnapshot>,
+}
+
+// An incompatible optional extension must not disable the agent roster.
+fn optional_compute<'de, D: serde::Deserializer<'de>>(
+    data: D,
+) -> Result<Option<ComputeSnapshot>, D::Error> {
+    let raw = Option::<Value>::deserialize(data)?;
+    Ok(raw.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 #[uniffi::export(callback_interface)]
@@ -98,6 +173,7 @@ pub trait ForkListener: Send + Sync {
         team: Option<AgentTeam>,
         error: Option<String>,
     );
+    fn on_compute_cancel(&self, session_id: String, job_id: String, error: Option<String>);
     fn on_worker_control(
         &self,
         session_id: String,
@@ -122,6 +198,7 @@ pub(crate) fn publish_metadata(listener: &dyn ForkListener, key: &str, goose: &V
 }
 
 const TEAM: &str = "_goose/unstable/session/team";
+const CANCEL_COMPUTE: &str = "_goose/unstable/session/compute/cancel";
 const CONTROL: &str = "_goose/unstable/session/team/control";
 
 fn parse_team(reply: Result<Value, AcpError>) -> Result<Option<AgentTeam>, String> {
@@ -132,6 +209,13 @@ fn parse_team(reply: Result<Value, AcpError>) -> Result<Option<AgentTeam>, Strin
         Err(e) if e.code == AcpError::method_not_found().code => Ok(None),
         Err(e) => Err(e.to_string()),
     }
+}
+
+fn cancel_params(job_id: &str) -> Result<Value, String> {
+    if job_id.trim().is_empty() {
+        return Err("Select an experiment.".into());
+    }
+    Ok(json!({"jobId": job_id}))
 }
 
 fn worker_params(worker: &str, action: &str, instruction: Option<&str>) -> Result<Value, String> {
@@ -207,6 +291,19 @@ impl Core {
         });
     }
 
+    pub fn cancel_compute(&self, session_id: String, job_id: String) {
+        let Some(listener) = self.inner.fork_listener.read().clone() else {
+            return;
+        };
+        let params = match cancel_params(&job_id) {
+            Ok(params) => params,
+            Err(e) => return listener.on_compute_cancel(session_id, job_id, Some(e)),
+        };
+        self.team_request(session_id.clone(), CANCEL_COMPUTE, params, move |reply| {
+            listener.on_compute_cancel(session_id, job_id, reply.err().map(|e| e.to_string()));
+        });
+    }
+
     pub fn control_worker(
         &self,
         session_id: String,
@@ -269,6 +366,51 @@ mod tests {
     }
 
     #[test]
+    fn coordinator_jobs_survive_without_a_worker_and_round_trip_units() {
+        let compute = json!({
+            "host": "test-host", "ramTotalMiB":64000, "ramAvailableMiB":4000,
+            "swapUsedMiB":221, "pressurePct":2.5,
+            "gpu":{"name":"GPU", "totalMiB":24000, "usedMiB":2048, "utilizationPct":12, "busy":true},
+            "jobs":[{
+                "id":"j1","sessionId":"s","label":"Evaluate","state":"running","gpu":true,
+                "ramMiB":17,"vramMiB":128,"peakRamMiB":30,"peakVramMiB":256,"requestedRamMiB":32,
+                "queuedAt":1888888800,"startedAt":1888888801,"reason":null,"log":"running",
+                "history":[{"ramMiB":10,"vramMiB":128}]
+            }]
+        });
+        let team = parse_team(Ok(
+            json!({"workers":[],"activity":[],"truncated":false,"compute":compute}),
+        ))
+        .unwrap()
+        .unwrap();
+        let usage = team.compute.unwrap();
+        assert_eq!(usage.pressure_pct, 2.5);
+        assert_eq!(usage.jobs[0].ended_at, None);
+        assert_eq!(usage.jobs[0].history[0].vram_mib, 128);
+        assert_eq!(
+            serde_json::to_value(&usage).unwrap()["gpu"]["totalMiB"],
+            24000
+        );
+        assert_eq!(cancel_params("j1").unwrap(), json!({"jobId":"j1"}));
+        assert!(cancel_params(" ").is_err());
+    }
+
+    #[test]
+    fn old_and_incompatible_extensions_leave_team_operational() {
+        let mut value = json!({"workers":[],"activity":[],"truncated":false});
+        for compute in [None, Some(Value::Null), Some(json!({"version": 9}))] {
+            if let Some(compute) = compute {
+                value["compute"] = compute;
+            }
+            assert!(parse_team(Ok(value.clone()))
+                .unwrap()
+                .unwrap()
+                .compute
+                .is_none());
+        }
+    }
+
+    #[test]
     fn controls_validate_the_target_and_never_send_draft_text_on_cancel() {
         assert_eq!(
             worker_params("w", "steer", Some("  review  ")).unwrap(),
@@ -294,6 +436,9 @@ mod tests {
             self.0.lock().push(json!([id, run]));
         }
         fn on_team(&self, _: String, _: Option<String>, _: Option<AgentTeam>, _: Option<String>) {
+            unreachable!()
+        }
+        fn on_compute_cancel(&self, _: String, _: String, _: Option<String>) {
             unreachable!()
         }
         fn on_worker_control(&self, _: String, _: String, _: String, _: Option<String>) {

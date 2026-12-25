@@ -840,6 +840,14 @@ class ConnectionManager private constructor(context: Context) {
                 main.post { goose.receive(TeamQuery(sessionId, workerId), team, error) }
             }
 
+            override fun onComputeCancel(sessionId: String, jobId: String, error: String?) {
+                main.post {
+                    if (sessionId == currentSession.value) {
+                        goose.cancelResult(ComputeAction(sessionId, jobId), error)
+                    }
+                }
+            }
+
             override fun onWorkerControl(
                 sessionId: String, workerId: String, action: String, error: String?,
             ) {
@@ -1000,6 +1008,7 @@ class ConnectionManager private constructor(context: Context) {
     private var threadTimelineLabel: String? = null
 
     internal val teamSnapshot get() = goose.snapshot(currentSession.value)
+    internal val activeJobs get() = teamSnapshot?.team?.compute?.jobs?.count { it.activeJob() } ?: 0
     internal val runningAgents get() = teamSnapshot?.team?.workers?.count { it.isActive() }
         ?: activity.value.count { it.running }
 
@@ -1011,6 +1020,12 @@ class ConnectionManager private constructor(context: Context) {
             !goose.begin(query)) return false
         core.getTeam(query.sessionId, query.workerId)
         return true
+    }
+
+    internal fun cancelCompute(sessionId: String, jobId: String) {
+        if (!permitted(AgentIntent.SEND) || !chatReady || currentSession.value != sessionId ||
+            core.activeSessionId() != sessionId || !goose.beginCancel(ComputeAction(sessionId, jobId))) return
+        core.cancelCompute(sessionId, jobId)
     }
 
     internal fun controlWorker(sessionId: String, workerId: String, instruction: String?) {

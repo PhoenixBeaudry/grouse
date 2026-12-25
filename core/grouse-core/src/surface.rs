@@ -50,7 +50,8 @@ macro_rules! record_surface {
 
 use crate::attachments::{FileEvent, UploadedFile};
 use crate::fork::{
-    AgentActivity, AgentTeam, AgentWorker, ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal,
+    AgentActivity, AgentTeam, AgentWorker, ComputeGpu, ComputeJob, ComputeSample, ComputeSnapshot,
+    ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal,
 };
 use crate::{
     ActiveWork, AdvisorNote, Artifact, ConfigChoice, ConfigOption, Item, ItemKind,
@@ -444,9 +445,33 @@ record_surface!(
 );
 
 record_surface!(
+    ComputeSample,
+    COMPUTE_SAMPLE_FIELDS,
+    "compute_sample": ram_mib, vram_mib
+);
+
+record_surface!(
+    ComputeGpu,
+    COMPUTE_GPU_FIELDS,
+    "compute_gpu": name, total_mib, used_mib, utilization_pct, busy
+);
+
+record_surface!(
+    ComputeJob,
+    COMPUTE_JOB_FIELDS,
+    "compute_job": id, session_id, label, state, gpu, ram_mib, vram_mib, peak_ram_mib, peak_vram_mib, requested_ram_mib, queued_at, started_at, ended_at, position, reason, log, history
+);
+
+record_surface!(
+    ComputeSnapshot,
+    COMPUTE_SNAPSHOT_FIELDS,
+    "compute_snapshot": host, ram_total_mib, ram_available_mib, swap_used_mib, pressure_pct, gpu, jobs
+);
+
+record_surface!(
     AgentTeam,
     AGENT_TEAM_FIELDS,
-    "agent_team": workers, activity, truncated
+    "agent_team": workers, activity, truncated, compute
 );
 
 // The checker reads literal *_FIELDS arrays. These IDs are separate from the
@@ -455,6 +480,7 @@ pub static FORK_LISTENER_FIELDS: &[&str] = &[
     "fork_listener.on_goal",
     "fork_listener.on_interrupted_run",
     "fork_listener.on_team",
+    "fork_listener.on_compute_cancel",
     "fork_listener.on_worker_control",
 ];
 
@@ -479,6 +505,7 @@ guard_fork_listener! {
     on_goal(String, Option<TimedGoal>);
     on_interrupted_run(String, Option<InterruptedRun>);
     on_team(String, Option<String>, Option<AgentTeam>, Option<String>);
+    on_compute_cancel(String, String, Option<String>);
     on_worker_control(String, String, String, Option<String>);
 }
 
@@ -582,6 +609,10 @@ pub fn all() -> Vec<&'static str> {
         INTERRUPTED_RUN_FIELDS,
         AGENT_WORKER_FIELDS,
         AGENT_ACTIVITY_FIELDS,
+        COMPUTE_SAMPLE_FIELDS,
+        COMPUTE_GPU_FIELDS,
+        COMPUTE_JOB_FIELDS,
+        COMPUTE_SNAPSHOT_FIELDS,
         AGENT_TEAM_FIELDS,
         FORK_LISTENER_FIELDS,
     ] {
@@ -643,8 +674,12 @@ mod tests {
             (INTERRUPTED_RUN_FIELDS, 3),
             (AGENT_WORKER_FIELDS, 22),
             (AGENT_ACTIVITY_FIELDS, 6),
-            (AGENT_TEAM_FIELDS, 3),
-            (FORK_LISTENER_FIELDS, 4),
+            (COMPUTE_SAMPLE_FIELDS, 2),
+            (COMPUTE_GPU_FIELDS, 5),
+            (COMPUTE_JOB_FIELDS, 17),
+            (COMPUTE_SNAPSHOT_FIELDS, 7),
+            (AGENT_TEAM_FIELDS, 4),
+            (FORK_LISTENER_FIELDS, 5),
         ];
         for (group, n) in groups {
             assert_eq!(group.len(), n, "{} changed size: {:?}", group.len(), group);

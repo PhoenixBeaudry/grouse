@@ -41,7 +41,10 @@ mod android_context;
 mod connection;
 mod followed_run;
 mod fork;
-pub use fork::{AgentActivity, AgentTeam, AgentWorker, ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal};
+pub use fork::{
+    AgentActivity, AgentTeam, AgentWorker, ComputeSample, ComputeGpu, ComputeJob, ComputeSnapshot,
+    ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal,
+};
 mod hidden;
 mod my_day;
 mod paging;

@@ -243,7 +243,7 @@ internal fun ChatTopBar(
                         }
                         // The right-hand cluster: live work, then the context donut. Both are
                         // readouts about this chat, not part of its name.
-                        val running = cm.runningAgents
+                        val running = cm.runningAgents.takeIf { it > 0 } ?: cm.activeJobs
                         // LIVE work only. It used to read "3 agents" for the life of the chat
                         // and, after a cancel, kept saying it for work that no longer existed
                         // (2026-11-13). It is the background-tasks mark now — drawn the way the

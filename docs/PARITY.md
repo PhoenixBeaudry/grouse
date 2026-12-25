@@ -79,6 +79,7 @@ the checker's active client list. Android opts in through `ForkListener` for
 team inspection, timed goals and recovery after a run stops unexpectedly.
 The existing `CoreListener` interface stays unchanged.
 
+The compute records expose host telemetry and per-session jobs on Android.
 The record guards cover `AgentTeam`, `AgentWorker`, `AgentActivity`, `TimedGoal`,
 `GoalCheckpoint` and `InterruptedRun`. Implementing the required `ForkListener`
 methods in a compile-time guard catches signature changes and new callbacks.
@@ -97,7 +98,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 91
+excluded = 125
 
 | surface | android | desktop |
 |---|---|---|
@@ -280,6 +281,40 @@ excluded = 91
 | `agent_activity.timestamp` | yes: TeamPanel.kt#activity.timestamp | excluded: Desktop uses shared tool steps without a per-worker activity feed |
 | `agent_activity.tool_name` | yes: TeamPanel.kt#activity.toolName | excluded: Desktop uses shared tool steps without a per-worker activity feed |
 | `agent_activity.tool_call_id` | yes: TeamPanel.kt#activity.toolCallId | excluded: Desktop uses shared tool steps without a per-worker activity feed |
+| `compute_sample.ram_mib` | yes: ComputePanel.kt#sample.ramMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_sample.vram_mib` | yes: ComputePanel.kt#sample.vramMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_gpu.name` | yes: ComputePanel.kt#gpu.name | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_gpu.total_mib` | yes: ComputePanel.kt#gpu.totalMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_gpu.used_mib` | yes: ComputePanel.kt#gpu.usedMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_gpu.utilization_pct` | yes: ComputePanel.kt#gpu.utilizationPct | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_gpu.busy` | yes: ComputePanel.kt#gpu.busy | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.id` | yes: ComputePanel.kt#job.id | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.session_id` | yes: ComputePanel.kt#job.sessionId | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.label` | yes: ComputePanel.kt#job.label | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.state` | yes: ComputePanel.kt#job.state | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.gpu` | yes: ComputePanel.kt#job.gpu | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.ram_mib` | yes: ComputePanel.kt#job.ramMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.vram_mib` | yes: ComputePanel.kt#job.vramMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.peak_ram_mib` | yes: ComputePanel.kt#job.peakRamMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.peak_vram_mib` | yes: ComputePanel.kt#job.peakVramMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.requested_ram_mib` | yes: ComputePanel.kt#job.requestedRamMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.queued_at` | yes: ComputePanel.kt#job.queuedAt | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.started_at` | yes: ComputePanel.kt#job.startedAt | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.ended_at` | yes: ComputePanel.kt#job.endedAt | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.position` | yes: ComputePanel.kt#job.position | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.reason` | yes: ComputePanel.kt#job.reason | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.log` | yes: ComputePanel.kt#job.log | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_job.history` | yes: ComputePanel.kt#job.history | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.host` | yes: ComputePanel.kt#compute.host | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.ram_total_mib` | yes: ComputePanel.kt#compute.ramTotalMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.ram_available_mib` | yes: ComputePanel.kt#compute.ramAvailableMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.swap_used_mib` | yes: ComputePanel.kt#compute.swapUsedMib | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.pressure_pct` | yes: ComputePanel.kt#compute.pressurePct | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.gpu` | yes: ComputePanel.kt#compute.gpu | excluded: Desktop does not subscribe to the optional compute monitor |
+| `compute_snapshot.jobs` | yes: ComputePanel.kt#compute.jobs | excluded: Desktop does not subscribe to the optional compute monitor |
+| `agent_team.compute` | yes: TeamPanel.kt#team?.compute | excluded: Desktop does not subscribe to the optional compute monitor |
+| `fork_listener.on_compute_cancel` | yes: ConnectionManager.kt#override fun onComputeCancel | excluded: Desktop does not subscribe to the optional compute monitor |
+| `ui.compute` | yes: GooseChat.kt#cm.cancelCompute + ComputePanel.kt#fun ComputePanel | excluded: Desktop does not subscribe to the optional compute monitor |
 | `agent_team.workers` | yes: TeamPanel.kt#team.workers | excluded: Desktop keeps its ActiveWork panel without the Android team subscription |
 | `agent_team.activity` | yes: TeamPanel.kt#team.activity | excluded: Desktop keeps its ActiveWork panel without the Android team subscription |
 | `agent_team.truncated` | yes: TeamPanel.kt#team.truncated | excluded: Desktop keeps its ActiveWork panel without the Android team subscription |

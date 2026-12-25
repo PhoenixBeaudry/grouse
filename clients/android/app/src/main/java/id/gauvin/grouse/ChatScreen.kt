@@ -1731,6 +1731,8 @@ internal fun ComposerSheet(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     when {
+                        cm.activeJobs > 0 -> "Resources · ${cm.activeJobs} active " + if (cm.activeJobs == 1) "job" else "jobs"
+                        cm.teamSnapshot?.team?.compute != null -> "Agents and resources"
                         laneCount > 0 -> stringResource(R.string.background_tasks) + " — $laneCount running"
                         recent > 0 -> stringResource(R.string.background_tasks) + " — $recent recent"
                         else -> stringResource(R.string.background_tasks)

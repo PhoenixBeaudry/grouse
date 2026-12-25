@@ -788,16 +788,18 @@ hard daily cap is not a level: it is a stop-loss, and a test pins that it never 
 
 Install an optional `ForkListener` once with `Core.set_fork_listener` before connecting.
 It is separate from the existing ABI 32 callback table. The optional C entry points
-`grouse_set_fork_listener`, `grouse_get_team` and `grouse_control_worker` mirror the
+`grouse_set_fork_listener`, `grouse_get_team`, `grouse_control_worker` and `grouse_cancel_compute` mirror the
 UniFFI intents. The C subscription emits a borrowed JSON event with an `event` name
 and `sessionId` on the worker thread.
 
 | Intent or event | Semantics |
 |---|---|
 | `get_team(session_id, worker_id?)` | Query `_goose/unstable/session/team` on the displayed session's owner. A selection requests its bounded activity feed. |
-| `on_team(session_id, worker_id?, team?, error?)` | A successful snapshot includes workers, activity and the truncation flag. Two null result fields mean method unavailable. Errors remain distinguishable from an empty team. |
+| `on_team(session_id, worker_id?, team?, error?)` | A successful snapshot includes workers, activity and the truncation flag. Optional `compute` reports host totals and the jobs of this session and its descendants. Missing or malformed telemetry leaves the roster available. Two null result fields mean method unavailable. Errors remain distinguishable from an empty team. |
 | `control_worker(session_id, worker_id, action, instruction?)` | Send `steer` with nonblank text or `cancel` without text to `_goose/unstable/session/team/control`. The server checks membership and allowed actions. |
 | `on_worker_control(session_id, worker_id, action, error?)` | A null error acknowledges the request. Refresh the server snapshot to see the outcome. |
+| `cancel_compute(session_id, job_id)` | Send `{sessionId, jobId}` to `_goose/unstable/session/compute/cancel` on the displayed session's owner. The server validates ownership. |
+| `on_compute_cancel(session_id, job_id, error?)` | A null error acknowledges cancellation. Refresh to see the final job state. |
 | `on_goal(session_id, goal?)` and `on_interrupted_run(session_id, interruption?)` | The load snapshot and live session updates carry `_meta.goose` state. An absent field in a patch preserves existing state. An explicit null clears it. |
 
 Interactive HTTP prompts and foreground loads opt into `_meta.gooseKeepAlive`.

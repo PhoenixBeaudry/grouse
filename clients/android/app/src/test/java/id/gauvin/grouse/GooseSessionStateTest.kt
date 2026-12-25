@@ -21,7 +21,7 @@ class GooseSessionStateTest {
     private val beta = TeamQuery("chat", "beta")
     private val other = TeamQuery("roam:peer:chat", "alpha")
     private val activity = AgentActivity("1", "message", "Reviewing", "now", null, null)
-    private val team = AgentTeam(emptyList(), listOf(activity), true)
+    private val team = AgentTeam(emptyList(), listOf(activity), true, null)
 
     @Test
     fun `choosing a duration edits an existing draft once without losing its objective`() {

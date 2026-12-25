@@ -83,6 +83,13 @@ internal fun TeamWorkspace(cm: ConnectionManager, open: Boolean, onDismiss: () -
             }
         }
     }
+    val cancelling = goose.cancelling
+    LaunchedEffect(cancelling) {
+        if (cancelling != null) {
+            delay(20_000)
+            goose.cancelResult(cancelling, "No cancellation confirmation. Check the latest job status before retrying.")
+        }
+    }
     if (!open) return
     if (unsupported || (!ready && snapshot == null)) {
         ActivitySheet(cm, onDismiss)
@@ -91,6 +98,10 @@ internal fun TeamWorkspace(cm: ConnectionManager, open: Boolean, onDismiss: () -
     key(sid) {
         TeamPanel(
             team = snapshot?.forWorker(selected),
+            sessionId = sid,
+            onCancelJob = { cm.cancelCompute(sid, it) },
+            cancellingJob = goose.cancelling?.takeIf { it.sessionId == sid }?.jobId,
+            cancelError = goose.cancelError,
             selectedWorkerId = selected,
             onSelect = { selected = it },
             onSteer = { workerId, text -> cm.controlWorker(sid, workerId, text) },
