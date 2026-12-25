@@ -341,19 +341,7 @@ impl RoamPeer {
         // connection's resume-after-reconnect). Consumed BEFORE loading so a
         // session that can't be re-opened can't wedge every later reconnect;
         // `load_session`'s stale-session fallback keeps the chat working.
-        let resume = self.inner.lock().resume_pending.take();
-        if let Some(raw) = resume {
-            let cwd = self
-                .inner
-                .lock()
-                .session_cwds
-                .get(&raw)
-                .cloned()
-                .unwrap_or_default();
-            if let Err(error) = self.load_session(raw, cwd, false).await {
-                self.command_failed(format!("roam resume: {error}"));
-            }
-        }
+        self.resume_owed().await;
 
         // The command queue lives on the PEER, not in this future: when the
         // transport dies the SDK drops this future mid-`recv`, and a receiver

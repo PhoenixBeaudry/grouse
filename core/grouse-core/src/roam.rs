@@ -503,7 +503,11 @@ mod tests {
         }
 
         fn on_commands(&self, _commands: Vec<crate::SlashCommand>) {}
-        fn on_session_open_failed(&self, _session_id: String, _message: String) {}
+        fn on_session_open_failed(&self, session_id: String, message: String) {
+            self.events
+                .lock()
+                .push(format!("open_failed {session_id} {message}"));
+        }
         fn on_tasks(&self, _: String) {}
     }
 
@@ -1193,6 +1197,71 @@ mod tests {
                 .iter()
                 .any(|e| e == "peer_status laptop disconnected"),
             "a clean end surfaces disconnected: {events:?}"
+        );
+    }
+
+    /// A reconnect resume must never steal the display from the chat on screen.
+    ///
+    /// Regression (2026-12-25, gh#111 family): the phone's main wire was down
+    /// while a container chat (main session 20261225_14) was on screen and the
+    /// Phaethon peer kept dropping and reconnecting. Every reconnect resumed
+    /// the peer's last open session (20261114_9) through `load_session`, whose
+    /// unconditional `hub.display(&key)` moved the global display gate to the
+    /// roam session — so the echo, CoT, tool rows and reply of the next send on
+    /// the main chat were all gate-dropped ("my reply immediately disappears";
+    /// a reload re-displayed the chat and the reply was there). The core trace
+    /// showed `display 20261225_14 -> roam:Phaethon:20261114_9` followed by
+    /// `gate drop key=20261225_14 Upsert id=@11 kind=User`.
+    #[test]
+    fn a_reconnect_resume_only_reopens_the_chat_on_screen() {
+        let listener = test_listener();
+        let (peer, _cmd_rx) = offline_peer(
+            "laptop",
+            listener.clone(),
+            gate(Arc::new(AtomicBool::new(false))),
+        );
+        let other = "20261225_14";
+        peer.hub.display(other);
+        {
+            let mut inner = peer.inner.lock();
+            inner.open_session_id = Some("s1".to_string());
+            inner.resume_pending = Some("s1".to_string());
+        }
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(peer.resume_owed());
+
+        // The chat on screen kept the display; the resume was skipped, not
+        // loaded (so the peer's own open_session_id is untouched and nothing
+        // was announced).
+        assert_eq!(peer.hub.displayed_key().as_deref(), Some(other));
+        {
+            let inner = peer.inner.lock();
+            assert_eq!(inner.resume_pending, None, "the owed resume is consumed");
+            assert_eq!(inner.open_session_id.as_deref(), Some("s1"));
+        }
+        let events = listener.events.lock();
+        assert!(
+            !events.iter().any(|e| e.starts_with("session_opened")
+                || e.starts_with("open_failed")
+                || e.starts_with("item ")),
+            "a skipped resume announces nothing: {events:?}"
+        );
+        drop(events);
+
+        // Showing the peer's own session: the resume runs as before (the
+        // offline peer has no wire, so the load fails and reports against the
+        // prefixed id — the proof it got past the display check).
+        peer.hub.display("roam:laptop:s1");
+        peer.inner.lock().open_session_id = Some("s1".to_string());
+        peer.inner.lock().resume_pending = Some("s1".to_string());
+        rt.block_on(peer.resume_owed());
+        let events = listener.events.lock();
+        assert!(
+            events
+                .iter()
+                .any(|e| e.starts_with("open_failed roam:laptop:s1")),
+            "a displayed chat's resume still runs: {events:?}"
         );
     }
 

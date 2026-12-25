@@ -159,7 +159,11 @@ one-line labels for a run of tool calls), `capi.rs` (the C ABI above).
   `connect_resume` binds, `connect_attach` binds NOTHING (for a screen a peer owns,
   or none), and `connected()` — not `ready()` — is the "may I reuse this wire?"
   question. Getting this wrong repaints a roam chat with the last main chat
-  (measured 2026-11-22).
+  (measured 2026-11-22). The same rule holds on the roam wire: the peer's
+  supervisor reconnect resume (`RoamPeer::resume_owed`) re-opens its owed session
+  only while that session is the displayed chat — a resume that claimed the
+  global gate while the reader was on a main chat gate-dropped that chat's echo,
+  turn rows and reply (gh#138, 2026-12-25).
 - **One session pipeline, two transports.** `core/grouse-core/src/session.rs`
   owns the ACP params, wire payload translation, cache paint policy, one
   `TranscriptStore` per display session id (`SessionHub`), and the single
