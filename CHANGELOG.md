@@ -6,6 +6,20 @@ All notable changes to Grouse are recorded here. The format is based on
 
 ## [0.4] - 2026-12-24
 
+### Fixed — a roam peer reconnect no longer steals the display from the chat on screen (gh#138)
+
+- **Core (both clients):** a roam peer's supervised reconnect resumes the session that was
+  open on that peer when the link dropped — and it did so through the same `load_session` a
+  tap uses, which unconditionally claims the core's global display gate (`hub.display`). If
+  the reader had switched to a main chat (or another peer) in the meantime, the resumed
+  session took the display over and every row the chat on screen emitted was gate-dropped:
+  the echo of a sent reply, its CoT, its tool rows and the reply itself all vanished until a
+  reload re-displayed the chat ("my reply immediately disappears"). The peer resume now
+  follows the same conservative rule as the main wire's reconnect resume
+  (`on_connection_ended`): it re-opens the owed session only while that session is the
+  displayed chat; otherwise the resume is skipped (the session keeps its `open_session_id`
+  and its cache, and reloads normally when tapped).
+
 ### Fixed — chart cards render again on Android and desktop (gh#134)
 
 - **Core (both clients):** autovisualiser chart calls now go through one validating

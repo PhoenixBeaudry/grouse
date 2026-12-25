@@ -197,11 +197,60 @@ impl RoamPeer {
         conn.send_notification(msg)
     }
 
+    /// Whether a reconnect resume of `raw` may re-open it: only while that
+    /// session is the chat on screen.
+    ///
+    /// The display gate is global (`SessionHub::displayed`), so a load that
+    /// claims the display for a session the reader is not looking at silences
+    /// the chat they ARE looking at — every `on_item` for the visible session
+    /// is gate-dropped. A resume of a background chat is not worth that: the
+    /// session keeps its `open_session_id`, its cached rows stay on disk, and
+    /// a fresh `open_session` reloads it when the reader comes back.
+    pub(crate) fn resume_is_displayed(&self, raw: &str) -> bool {
+        let key = self.cache_key(raw);
+        self.hub.displayed_key().as_deref() == Some(key.as_str())
+    }
+
+    /// The reconnect resume owed from `connection_ended`, run once the fresh
+    /// link's handshake has listed sessions.
+    ///
+    /// `resume_pending` is consumed BEFORE the decision so a session that
+    /// can't be re-opened (or is no longer on screen) can't wedge every later
+    /// reconnect. It is the peer mirror of the main connection's conservative
+    /// rule (`on_connection_ended`: resume only when `bound == displayed`):
+    /// re-open the session that was live when the link died ONLY if it is
+    /// still the displayed chat. The peer's `open_session_id` is merely "the
+    /// session last opened on THIS peer" — the reader can have switched to a
+    /// main chat (or another peer) while the link was down, and resuming then
+    /// used to call `hub.display` unconditionally and steal the gate: a
+    /// container chat's echo, CoT, tools and reply all vanished after a
+    /// Phaethon reconnect until a reload re-displayed it (2026-12-25, gh#111
+    /// family: TRACE `display 20261225_14 -> roam:Phaethon:20261114_9`, then
+    /// `gate drop key=20261225_14 Upsert @11`).
+    pub(crate) async fn resume_owed(&self) {
+        let resume = self.inner.lock().resume_pending.take();
+        let Some(raw) = resume else { return };
+        if !self.resume_is_displayed(&raw) {
+            return;
+        }
+        let cwd = self
+            .inner
+            .lock()
+            .session_cwds
+            .get(&raw)
+            .cloned()
+            .unwrap_or_default();
+        if let Err(error) = self.load_session(raw, cwd, false).await {
+            self.command_failed(format!("roam resume: {error}"));
+        }
+    }
+
     /// `session/load` a (raw) session id on this live connection and make it
     /// the open chat. A stale/archived session can't be resumed — fall back
     /// to a fresh session rather than leaving the chat wedged on the failed
-    /// load (desktop `response()` behavior). Shared by the user's tap (the
-    /// OpenSession command) and the reconnect resume.
+    /// load (desktop `response()` behavior). Used by the user's tap (the
+    /// OpenSession command), a forced reload, and a reconnect resume whose
+    /// session is still the displayed chat (`resume_owed`).
     ///
     /// Untyped sends: the raw reply `Value` is needed both to surface the
     /// peer's own {provider, model, effort} config (the app's model picker
