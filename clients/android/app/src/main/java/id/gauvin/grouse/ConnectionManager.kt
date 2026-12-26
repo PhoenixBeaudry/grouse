@@ -13,7 +13,6 @@ import android.os.Looper
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import java.util.UUID
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -196,13 +195,6 @@ internal fun requestOwnerLabel(owner: String?, sessionId: String?, mainHost: Str
     return listOf(wire, sid).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
-/** The push-to-talk state machine, surfaced in the composer so the user can see it running. */
-enum class VoiceState { IDLE, LISTENING, TRANSCRIBING, SPEAKING }
-
-/** How long the model may stay silent in conversation mode before the loop says so out
- *  loud. Warm turns answer in well under this; the filler is for the cold/slow ones. */
-private const val THINKING_FILLER_MS = 900L
-
 /** The agent-facing intents the biometric lock protects. Kept as an enum (not a String) so
  *  every call site names what it is asking for and a JVM test can enumerate the whole surface. */
 internal enum class AgentIntent {
@@ -258,10 +250,10 @@ class ConnectionManager private constructor(context: Context) {
      *  beyond the flag: the REJECT policy drops intents at the door, it does not replay them. */
     fun setUnlocked(value: Boolean) {
         unlocked = value
-        // A lock screen is a hard stop for the microphone and spoken replies, not
+        // A lock screen is a hard stop for the microphone, not
         // merely a gate on new core intents. Posted: `main` may not be initialized
         // when this is first called, and Compose can call it off the main thread.
-        if (!value) main.post { stopVoice("locked") }
+        if (!value) main.post { dictation?.interrupt("locked") }
     }
 
     /** THE lock gate. Every intent that can open a session, send a prompt or answer a server
@@ -558,7 +550,7 @@ class ConnectionManager private constructor(context: Context) {
         inFlight.removeAll(dropped.toSet())
         val droppedRuns = activeRunIds.keys.filter { !it.startsWith("roam:") }
         droppedRuns.forEach { activeRunIds.remove(it) }
-        for (sid in dropped) wake.releaseSession(sid, "clear-turn-state")
+        for (sid in dropped) wake.releaseTurnOwners(sid, "clear-turn-state")
         // Re-derive what the on-screen chat still owns: a roam chat keeps its
         // turn across a main-wire reconnect; a dropped main chat goes idle.
         resetTurnRouting(currentSession.value)
@@ -581,39 +573,17 @@ class ConnectionManager private constructor(context: Context) {
     // fire callbacks synchronously and run-end/adoption callbacks touch this.
     private val wake = TurnWakeLock(appContext, main) { noteApp(it) }
 
-    // --- Voice: push-to-talk STT (goose dictation) + on-device TTS ------------
-    // The STT half is goose's dictation (the client records, the server transcribes
-    // via a configured provider); the TTS half is client-side, fed by the core's
-    // on_speak stream (CONTRACT §5). See docs/TRANSCRIPT_MODEL.md.
-    // Conversation mode's speaker. onIdle returns the loop to LISTENING when the last
-    // chunk finishes playing, so the state line follows the actual audio.
-    private val speaker = Speaker(appContext) {
-        main.post { if (voiceState.value == VoiceState.SPEAKING) voiceState.value = VoiceState.LISTENING }
-    }
-    /** True once the current turn's first real reply chunk has been spoken. */
-    private var replyStarted = false
-    /** Covers the wait before the model's first word: a silent loop reads as dead, and a
-     *  car is a bad place to wonder whether it heard you. Cancelled — and cut off — the
-     *  instant the reply speaks, so it never delays the real answer. */
-    private val thinkingFiller = Runnable {
-        if (voiceState.value == VoiceState.IDLE || replyStarted) return@Runnable
-        speaker.speak("Let me think for a moment.", voiceGeneration)
-    }
-    private var voiceLoop: VoiceLoop? = null
-    /** Conversation mode: IDLE (off), LISTENING, TRANSCRIBING, SPEAKING. */
-    val voiceState = mutableStateOf(VoiceState.IDLE)
-    /** Mic level 0..1 while listening — the "it is actually running" indicator. */
+    internal val voiceState = mutableStateOf(VoiceState.IDLE)
     val voiceLevel = mutableStateOf(0f)
-    /** A one-line voice message for the composer ("didn't catch that", a failure). */
     val voiceNotice = mutableStateOf<String?>(null)
-    /** Epoch for spoken audio and posted speak callbacks. Bumped by Stop, barge-in,
-     *  chat switch, lock/background and wire loss so a chunk from a superseded turn
-     *  can never be spoken after the user has moved on. */
-    private var voiceGeneration = 0L
-    /** The one dictation request currently in flight. The core's callback has no
-     *  id, so we accept exactly one reply and invalidate it on timeout/cancel. */
-    private var voiceRequestId: String? = null
-    private var voiceTimeout: Runnable? = null
+    val voicePreview = mutableStateOf("")
+    private val dictationRpc = DictationRpc()
+    // A long STT call must never block Stop or other core intents.
+    private val transcription = java.util.concurrent.Executors.newSingleThreadExecutor {
+        Thread(it, "grouse-dictation")
+    }
+    private var recorder: VoiceRecorder? = null
+    @Volatile private var dictation: DictationSession? = null
     private var voiceWakeOwner: String? = null
     /** Raw JSON of goose's dictation provider status (backs an eventual STT picker). */
     val dictationProviders = mutableStateOf("")
@@ -658,29 +628,8 @@ class ConnectionManager private constructor(context: Context) {
             noteApp("ffi: runEnded $sessionId stop=$stopReason")
             main.post { onCoreRunEnded(sessionId, stopReason) }
         }
-        // Sanitized, sentence-sized speakable text (docs/TRANSCRIPT_MODEL.md) — one
-        // TTS utterance per chunk, played in order as it arrives. Speech belongs to
-        // conversation mode: with the mic off a reply is read, not heard.
-        override fun onSpeak(text: String) {
-            if (voiceState.value == VoiceState.IDLE) return
-            // Capture the epoch on the core thread. A Stop/chat switch/lock/wire
-            // drop posted before this lambda runs bumps it, and the chunk is then
-            // discarded instead of being spoken into the wrong screen.
-            val observed = voiceGeneration
-            main.post {
-                if (!voiceGenerationCurrent(voiceGeneration, observed)) return@post
-                if (!voicePermits(unlocked, appForeground, microphoneGranted())) return@post
-                if (!replyStarted) {
-                    replyStarted = true
-                    main.removeCallbacks(thinkingFiller)
-                    // Anything playing this early is the thinking filler: cut it so
-                    // the real answer starts now instead of queueing behind it.
-                    speaker.stop()
-                }
-                if (voiceState.value != VoiceState.SPEAKING) voiceState.value = VoiceState.SPEAKING
-                speaker.speak(text, voiceGeneration)
-            }
-        }
+        // Dictation only writes a draft. Assistant replies stay in the transcript.
+        override fun onSpeak(text: String) { }
         override fun onConfig(options: List<CoreConfigOption>) { main.post { onCoreConfig(options) } }
         override fun onPermissionRequest(request: PermissionRequest) { main.post { onCorePermission(request) } }
         override fun onSessionTouched(sessionId: String, title: String, updatedAt: String) {
@@ -966,10 +915,11 @@ class ConnectionManager private constructor(context: Context) {
         override fun onDictationConfig(providers: String) {
             main.post { this@ConnectionManager.dictationProviders.value = providers }
         }
-        override fun onTranscript(text: String) {
-            main.post { this@ConnectionManager.onVoiceTranscript(text) }
+        override fun onTranscript(text: String) = dictationRpc.transcript(text)
+        override fun onError(method: String, message: String) {
+            if (method == "_goose/unstable/dictation/transcribe") dictationRpc.error()
+            else main.post { onUnstableError(method, message) }
         }
-        override fun onError(method: String, message: String) { main.post { onUnstableError(method, message) } }
     })
 
     val messages = mutableStateListOf<ChatMessage>()
@@ -1981,6 +1931,7 @@ class ConnectionManager private constructor(context: Context) {
         sessions.value = sessions.value.filterNot { peerOf(it.sessionId) == peer }
         if (peerOf(currentSession.value) == peer) {
             discardRepaint(); endOpenWait()
+            stopVoice("chat")
             messages.clear(); currentSession.value = null
         }
         roamStatus[peer] = "disconnected"
@@ -2288,7 +2239,7 @@ class ConnectionManager private constructor(context: Context) {
             unshelve(sessionId)
         }
 
-        voiceChatChanged()
+        if (dictation != null && dictation?.sessionId != currentSession.value) stopVoice("chat")
         resetContextUsage()
         // A new tap supersedes any earlier failure notice.
         openFailed.value = null
@@ -2421,7 +2372,7 @@ class ConnectionManager private constructor(context: Context) {
         shelveShownChat(null)
         discardRepaint(); endOpenWait()
         messages.clear(); lastSessionId = null; currentSession.value = null; config.value = emptyList()
-        voiceChatChanged()
+        if (dictation != null && dictation?.sessionId != currentSession.value) stopVoice("chat")
         resetContextUsage()
         // A new chat always leaves any peer-owned session (the core clears its own routing too).
         currentRoamPeer = null
@@ -3273,18 +3224,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // Hold the CPU from the moment the prompt leaves the app, not from the
         // first activeRun callback: the screen can be off before goose replies.
         wake.acquire(expect ?: "<none>", "send", "1")
-        // A new prompt supersedes any reply still being spoken. In conversation mode
-        // bump the epoch so the FIRST chunk of this new turn is the first one we
-        // speak; outside it, a plain stop is enough.
-        if (voiceState.value != VoiceState.IDLE) nextVoiceGeneration() else speaker.stop()
         // The next bubble to stream is a NEW one; the reply on screen is finished.
         streamingRowId.value = null
-        // Conversation mode: the model's first word is a second or more away, so arm
-        // the spoken filler to cover the silence. The reply cancels it; a turn that
-        // never speaks (an error) is caught by RunEnded.
-        replyStarted = false
-        main.removeCallbacks(thinkingFiller)
-        if (voiceState.value != VoiceState.IDLE) main.postDelayed(thinkingFiller, THINKING_FILLER_MS)
         val prompt = Prompt(blocks)
         val exp = expect?.let { SendExpect(it) }
         // A prompt WITH IMAGES is the blocking case: the core's image policy decodes,
@@ -3440,8 +3381,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             redialFallenRoamPeers()
             syncService()   // visible: the process is foreground-priority, so no FGS
         } else {
-            // The microphone and spoken replies must never outlive the visible app.
-            main.post { if (voiceState.value != VoiceState.IDLE) stopVoice("background") }
+            // The microphone must never outlive the visible app.
+            main.post { dictation?.interrupt("background") }
             // Leaving the foreground is the last reliable moment before Android
             // may reclaim the process. The core saves the main session on ready
             // and at the end of a turn, and a peer saves when its session closes
@@ -3722,20 +3663,9 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
      *  dropped rather than deferred. A parked prompt in another chat is a different turn's
      *  business and survives. */
     fun cancel() {
-        if (voiceState.value != VoiceState.IDLE) stopVoice("stop")
-        cancelCoreTurn()
-    }
-
-    /** Cancel the ACP turn without changing conversation mode (used by barge-in). */
-    private fun cancelCoreTurn() {
         if (observing) return
         core.cancel()
-        // Barge-in reaches here with the mic still open: never release the voice
-        // owner along with the turn owners. A full Stop has already left voice
-        // through stopVoice(), so the protected kind is absent then.
         wake.releaseExceptKind("voice", "stop", immediate = true)
-        main.removeCallbacks(thinkingFiller)
-        speaker.stop()   // Stop means stop — spoken replies included
         currentSession.value?.let { sid ->
             inFlight.remove(sid)
             activeRunIds.remove(sid)
@@ -3748,159 +3678,114 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         clearQueueFor(currentSession.value)   // Stop means stop: nothing queued here fires after
     }
 
-    // --- Conversation mode -----------------------------------------------------
-    //
-    // One tap arms it; from then on the loop owns the turn: the mic stays open, a
-    // local VAD cuts your speech into utterances on trailing silence, each one is
-    // transcribed through goose's dictation and sent as a prompt, the reply is
-    // spoken, and the mic is already listening again. Talking over the reply stops
-    // it (barge-in) and starts a new utterance.
+    // --- Dictation -----------------------------------------------------------
 
-    private fun microphoneGranted(): Boolean =
+    fun microphoneGranted(): Boolean =
         appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun voiceAllowed(): Boolean = voicePermits(unlocked, appForeground, microphoneGranted())
+    private fun voiceAllowed() = voicePermits(unlocked, appForeground, microphoneGranted())
 
-    /** Bump the spoken-audio epoch. All voice state lives on `main`; this method
-     *  is called only from main-posted lambdas or direct UI callbacks. */
-    private fun nextVoiceGeneration(): Long {
-        voiceGeneration += 1
-        main.removeCallbacks(thinkingFiller)
-        speaker.stop()
-        replyStarted = false
-        return voiceGeneration
+    fun voicePermissionDenied() {
+        voiceNotice.value = voiceNoticeFor("permission-denied")
     }
 
-    private fun clearVoiceRequest() {
-        voiceRequestId = null
-        voiceTimeout?.let { main.removeCallbacks(it) }
-        voiceTimeout = null
-    }
-
-    private fun acquireVoiceWake(generation: Long) {
-        val session = currentSession.value ?: "<voice>"
-        val owner = wakeOwnerKey("voice", session, generation.toString())
-        voiceWakeOwner = owner
-        wake.acquire(session, "voice", generation.toString())
-    }
-
-    private fun releaseVoiceWake(reason: String) {
-        voiceWakeOwner?.let { wake.release(it, "voice-$reason", immediate = true) }
-        voiceWakeOwner = null
-    }
-
-    /** A chat switch invalidates any speech already queued for the old chat, but
-     *  conversation mode itself keeps listening in the new one. */
-    private fun voiceChatChanged() {
-        if (voiceState.value == VoiceState.IDLE) return
-        clearVoiceRequest()
-        releaseVoiceWake("chat")
-        val generation = nextVoiceGeneration()
-        acquireVoiceWake(generation)
-    }
-
-    /** One cleanup path for every reason conversation mode can end. No core call:
-     *  stopping the mic is local; an ACP turn still running is stopped separately. */
-    private fun stopVoice(reason: String) {
-        if (voiceLoop == null && voiceState.value == VoiceState.IDLE && voiceNotice.value == null)
-            return
-        clearVoiceRequest()
-        voiceLoop?.stop()
-        voiceLoop = null
-        nextVoiceGeneration()
-        releaseVoiceWake(reason)
-        voiceState.value = VoiceState.IDLE
-        voiceLevel.value = 0f
-        voiceNoticeFor(reason)?.let { voiceNotice.value = it }
-    }
-
-    /** MainActivity's mic-permission launcher reports denial here. */
-    fun voicePermissionDenied() { main.post { stopVoice("permission-denied") } }
-
-    /** The mic button: one tap in, one tap out. */
-    fun toggleConversation() {
-        if (voiceState.value == VoiceState.IDLE) startConversation() else stopConversation()
-    }
-
-    fun startConversation() {
-        if (voiceLoop != null) return
+    fun startDictation(append: (String) -> Unit) {
+        if (dictation != null || observing) return
         if (!voiceAllowed()) {
             voiceNotice.value = voiceNoticeFor(if (microphoneGranted()) "gated" else "permission-denied")
             return
         }
-        val generation = nextVoiceGeneration()
-        voiceNotice.value = null
-        val loop = VoiceLoop(
-            onUtterance = { wav -> onVoiceUtterance(wav) },
-            onLevel = { lvl -> main.post { voiceLevel.value = lvl } },
-            onBargeIn = { main.post { onVoiceBargeIn() } },
-            isSpeaking = { speaker.speaking },
+        val session = currentSession.value
+        if (session == null || !chatReady) {
+            voiceNotice.value = voiceNoticeFor("offline")
+            return
+        }
+        val provider = store.dictationProvider
+        lateinit var run: DictationSession
+        run = DictationSession(
+            sessionId = session,
+            transcribe = { wav, done ->
+                transcription.execute {
+                    if (dictation !== run) return@execute
+                    val reply = dictationRpc.call {
+                        val encoded = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
+                        if (dictation === run) unstable.dictationTranscribe(encoded, "audio/wav", provider)
+                    }
+                    main.post { if (acceptsVoice(run)) done(reply) }
+                }
+            },
+            preview = { voicePreview.value = it },
+            complete = { text, reason ->
+                if (dictation === run) {
+                    stopVoice(reason ?: "stop")
+                    if (text.isNotBlank() && currentSession.value == session) {
+                        append(text)
+                        if (reason != null && reason in listOf("wire-lost", "background", "locked", "microphone")) {
+                            voiceNotice.value = voiceNoticeFor(reason) + ". Partial transcript saved in draft."
+                        }
+                    }
+                }
+            },
         )
-        if (!loop.start()) {
-            voiceNotice.value = voiceNoticeFor("microphone")
-            return
-        }
-        voiceLoop = loop
-        voiceState.value = VoiceState.LISTENING
-        // Bounded: the wake lock has a 10-minute per-acquire cap and renews only
-        // while this owner exists. It is released on every stop reason below.
-        acquireVoiceWake(generation)
-    }
-
-    fun stopConversation() { stopVoice("stop") }
-
-    /** A VAD-cut utterance: transcribe it. The text returns on `onTranscript`. */
-    private fun onVoiceUtterance(wav: ByteArray) {
-        if (voiceState.value == VoiceState.IDLE || !voiceAllowed()) return
-        // One pending request only. The core's callback cannot carry an id yet, so
-        // a retake supersedes the older request rather than accepting its late reply.
-        clearVoiceRequest()
-        val request = UUID.randomUUID().toString()
-        val observed = voiceGeneration
-        voiceRequestId = request
-        voiceState.value = VoiceState.TRANSCRIBING
-        val b64 = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
-        // A wedged server must not leave the loop stuck out of listening. The
-        // captured id/generation make an old timer harmless after a retake or Stop.
-        val timeout = Runnable {
-            if (!voiceRequestAccepts(voiceRequestId, request)) return@Runnable
-            if (!voiceGenerationCurrent(voiceGeneration, observed)) return@Runnable
-            voiceRequestId = null
-            voiceTimeout = null
-            voiceNotice.value = voiceNoticeFor("timeout")
-            voiceState.value = VoiceState.LISTENING
-        }
-        voiceTimeout = timeout
-        main.postDelayed(timeout, 20_000)
-        io { unstable.dictationTranscribe(b64, "audio/wav", store.dictationProvider) }
-    }
-
-    /** A dictation transcript landed: send it as a prompt, exactly as if it were typed —
-     *  including the local echo, which is the ONLY way the utterance reaches the chat (the
-     *  live wire carries no user_message_chunk; it appears only in the next session/load
-     *  replay), and the same queue/steer rules a typed message gets. */
-    fun onVoiceTranscript(text: String, requestId: String? = null) {
-        if (voiceState.value == VoiceState.IDLE) return   // mode was switched off mid-flight
-        if (!voiceRequestAccepts(voiceRequestId, requestId)) return
-        clearVoiceRequest()
-        val t = text.trim()
-        if (t.isEmpty()) {
-            voiceNotice.value = voiceNoticeFor("empty")
-            voiceState.value = VoiceState.LISTENING
-            return
-        }
+        val mic = VoiceRecorder(
+            onClip = { wav -> main.post {
+                if (acceptsVoice(run) && !run.offer(wav)) {
+                    recorder?.discard()
+                    voiceState.value = VoiceState.TRANSCRIBING
+                    voiceNotice.value = voiceNoticeFor("backlog")
+                }
+            } },
+            onLevel = { level -> main.post {
+                if (dictation === run && voiceState.value == VoiceState.LISTENING) voiceLevel.value = level
+            } },
+            onClosed = { reason -> main.post {
+                if (acceptsVoice(run)) {
+                    voiceState.value = VoiceState.TRANSCRIBING
+                    run.close(reason)
+                }
+            } },
+        )
+        dictation = run
+        recorder = mic
         voiceNotice.value = null
-        voiceState.value = VoiceState.LISTENING   // the mic is open while the model thinks
-        send(t)
+        voiceState.value = VoiceState.LISTENING
+        voiceWakeOwner = wakeOwnerKey("voice", session, "dictation")
+        wake.acquire(session, "voice", "dictation")
+        mic.start()
     }
 
-    /** The user spoke over the reply: stop the audio and abort the turn, but keep
-     *  listening — barge-in must not exit conversation mode. */
-    private fun onVoiceBargeIn() {
-        clearVoiceRequest()
-        nextVoiceGeneration()
-        if (busy.value) cancelCoreTurn()
-        if (voiceState.value == VoiceState.SPEAKING) voiceState.value = VoiceState.LISTENING
+    private fun acceptsVoice(run: DictationSession): Boolean {
+        if (dictation !== run) return false
+        when {
+            currentSession.value != run.sessionId -> stopVoice("chat")
+            !unlocked -> run.interrupt("locked")
+            !appForeground -> run.interrupt("background")
+            !microphoneGranted() -> run.interrupt("permission-denied")
+            else -> return true
+        }
+        return false
+    }
+
+    /** Stop keeps the final audio and waits for every earlier clip in order. */
+    fun finishDictation() {
+        if (voiceState.value != VoiceState.LISTENING) return
+        voiceState.value = VoiceState.TRANSCRIBING
+        recorder?.stop()
+    }
+
+    fun discardDictation() = stopVoice("discard")
+
+    private fun stopVoice(reason: String) {
+        dictation?.discard()
+        dictation = null
+        recorder?.discard()
+        recorder = null
+        voiceWakeOwner?.let { wake.release(it, "voice-$reason", immediate = true) }
+        voiceWakeOwner = null
+        voiceState.value = VoiceState.IDLE
+        voiceLevel.value = 0f
+        voicePreview.value = ""
+        voiceNotice.value = voiceNoticeFor(reason)
     }
 
     /** Ask goose which dictation providers are configured (backs an eventual STT picker). */
@@ -3944,7 +3829,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // Release this chat's CPU hold even if it is not the UI-owned turn: a
         // roam peer can stream in the background. The bounded grace lets the
         // reconnect land before we let the phone sleep again.
-        wake.releaseSession(lostSessionId, "lost-wire")
+        wake.releaseTurnOwners(lostSessionId, "lost-wire")
         if (!turnOwnerMatches(turnInFlightSession, currentSession.value, lostSessionId)) return
         // Drop the id from the per-chat set too. Leaving it there made a switch away
         // and back RE-DERIVE turnInFlight from inFlight in resetTurnRouting, so the
@@ -4032,7 +3917,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 replayActive.value = false
                 if (currentRoamPeer == null) endOpenWait()
                 status.value = "not connected"
-                if (voiceState.value != VoiceState.IDLE) stopVoice("wire-lost")
+                if (currentRoamPeer == null) dictation?.interrupt("wire-lost")
                 // The turn may belong to a chat the reader already switched away from;
                 // the recorded owner wins over the screen (both are main-wire ids here).
                 if (currentRoamPeer == null) {
@@ -4050,7 +3935,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
                 replayActive.value = false
                 if (currentRoamPeer == null) endOpenWait()
                 status.value = friendlyConnectError(st.message)
-                if (voiceState.value != VoiceState.IDLE) stopVoice("wire-lost")
+                if (currentRoamPeer == null) dictation?.interrupt("wire-lost")
                 if (currentRoamPeer == null) {
                     (turnInFlightSession ?: currentSession.value)
                         ?.takeIf { peerOf(it) == null }?.let { releaseTurnForLostWire(it) }
@@ -4820,7 +4705,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // The turn is over. A queued follow-up in this same chat re-acquires below,
         // before the short release grace expires, so the CPU hold never lapses
         // between back-to-back turns.
-        wake.releaseSession(sessionId, "run-ended")
+        wake.releaseTurnOwners(sessionId, "run-ended")
         clearRunRequests(sessionId)
         // Every completion clears ITS chat; only the chat on screen owns the
         // busy/compacting/run-id state the UI draws. Capture the run BEFORE the
@@ -4846,8 +4731,6 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             // `compacting`, so whichever path sees it first is the one that spends the
             // re-measure; the other sees `false` and does nothing.
             if (wasCompacting) forgetContextReport(sessionId)
-            // The turn is over: a filler still waiting has nothing left to cover.
-            main.removeCallbacks(thinkingFiller)
             turnInFlight = false
             turnInFlightSession = null
             activeRunId = null
@@ -4998,6 +4881,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         roamStatus[label] = st
         if (st == "disconnected" || st.startsWith("error") || st.startsWith("connecting: reconnect")) {
             clearWireRequests(label)
+            if (peerOf(dictation?.sessionId) == label) dictation?.interrupt("wire-lost")
         }
         // A terminal event means the dial/pair settled; the timeout watchdog (if armed) is moot.
         // So is the core's supervised reconnect — the supervisor owns that retry window.
@@ -5100,7 +4984,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         noteCoreEvent()
         noteApp("app: activeRun $sessionId run=${runId.take(8)} shown=${sessionId == currentSession.value}")
         if (runId.isEmpty()) {
-            wake.releaseSession(sessionId, "run-cleared")
+            wake.releaseTurnOwners(sessionId, "run-cleared")
         } else {
             wake.acquire(sessionId, "run", runId)
         }
@@ -5153,13 +5037,6 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
     }
 
     private fun onUnstableError(method: String, message: String) {
-        // A dead dictation call must clear "Transcribing…" and say why, without
-        // dropping out of conversation mode (the loop is still listening).
-        if (method.startsWith("_goose/unstable/dictation")) {
-            clearVoiceRequest()
-            voiceNotice.value = message
-            if (voiceState.value == VoiceState.TRANSCRIBING) voiceState.value = VoiceState.LISTENING
-        }
         // A failed sidebar/config refresh is not the conversation's problem: no
         // transcript bubble. But the flags those calls set MUST clear, or the failure
         // sticks: a dead tools/list left `discovering` armed and the NEXT tools reply

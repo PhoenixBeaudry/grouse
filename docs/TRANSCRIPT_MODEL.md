@@ -319,11 +319,13 @@ It is derived from the same text that feeds the agent bubbles, but:
 - chunks are cut at sentence boundaries *as the reply streams*, so speech can
   start before the turn ends; `on_run_ended` flushes the remainder.
 
-One implementation lives in the core (`speak.rs`), so desktop and Android agree
-on what gets spoken. Playback is the client's — an on-device engine today, an
-optional streaming TTS backend later (the voice workstream). The stream is
-independent of the transcript: a client that is not narrating a live turn simply
-ignores it.
+The core (`speak.rs`) makes this stream available independently of the
+transcript. Grouse Phoenix for Android ignores it. The microphone is for
+dictation only. Tap once to record across pauses. Long recordings are
+transcribed in order through the configured Goose provider, in clips up to
+20 seconds. Stop flushes the last clip and appends the text to the current
+draft. Only Send submits the edited message. Discard drops the take.
+Leaving the chat, locking the phone or backgrounding the app ends capture.
 
 ### Windows
 

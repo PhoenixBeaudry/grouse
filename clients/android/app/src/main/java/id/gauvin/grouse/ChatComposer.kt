@@ -140,11 +140,22 @@ internal fun ChatComposer(
     cm: ConnectionManager,
     input: String,
     onInputChange: (String) -> Unit,
+    onDictated: (String) -> Unit,
     onShowComposer: () -> Unit,
     onShowModelSheet: () -> Unit,
     onSend: () -> Unit,
     delegateStrip: @Composable () -> Unit,
 ) {
+    DisposableEffect(cm, cm.currentSession.value) {
+        onDispose { cm.discardDictation() }
+    }
+    var permissionFor by remember(cm.currentSession.value) { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (permissionFor != null && permissionFor == cm.currentSession.value) {
+            if (it) cm.startDictation(onDictated) else cm.voicePermissionDenied()
+        }
+        permissionFor = null
+    }
     // The same snapshot list the parent hands to cm.send: the cards below are the drafts
     // about to go out, so they must read the list, not a copy of it.
     val attachments = cm.draftAttachments
@@ -294,52 +305,17 @@ internal fun ChatComposer(
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
                             )
                         }
-                        // The voice state line: the ONLY place the loop reports itself, so a
-                        // silent mic never looks like a dead button again. The level bar is the
-                        // proof the mic is live even when nothing is being transcribed.
-                        val vState = cm.voiceState.value
-                        val vNotice = cm.voiceNotice.value
-                        if (vState != VoiceState.IDLE || vNotice != null) {
-                            Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                                if (vState != VoiceState.IDLE) {
-                                    Row(Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        when (vState) {
-                                            VoiceState.LISTENING -> {
-                                                LevelBar(cm.voiceLevel.value)
-                                                Spacer(Modifier.width(8.dp))
-                                                Text("Listening…", style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary)
-                                            }
-                                            VoiceState.TRANSCRIBING -> {
-                                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                                                Spacer(Modifier.width(8.dp))
-                                                Text("Transcribing…", style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                            VoiceState.SPEAKING -> {
-                                                Icon(Icons.Filled.Mic, contentDescription = null,
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.primary)
-                                                Spacer(Modifier.width(8.dp))
-                                                Text("Speaking… talk over me to interrupt",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary)
-                                            }
-                                            else -> {}
-                                        }
-                                    }
-                                }
-                                // An error must stay visible WHILE the loop is
-                                // listening/transcribing/speaking; the old `else`
-                                // branch only drew it once the state was IDLE.
-                                if (vNotice != null) {
-                                    Text(vNotice!!, style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.error)
-                                }
-                            }
+                        cm.voiceNotice.value?.let { notice ->
+                            Text(
+                                notice, style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val voice = cm.voiceState.value
+                        if (voice != VoiceState.IDLE) {
+                            DictationPanel(cm, recording = voice == VoiceState.LISTENING)
+                        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             // "+" pill, left -- Claude-style composer: attach (camera/photos/files),
                             // the tool-approval mode, and the tools-for-this-chat list all live in
                             // the bottom sheet it opens. The MODEL pill stays beside it (the model
@@ -391,37 +367,20 @@ internal fun ChatComposer(
                             if (offerTimer) {
                                 TimedGoalMenu { duration -> onInputChange(timedGoalDraft(input, duration)) }
                             }
-                            // Conversation mode: one tap in, one tap out. A plain Box, not a
-                            // Button — a Button's own clickable consumes the press (and a
-                            // pointerInput nested inside one silently no-ops; the first cut did).
-                            val vs = cm.voiceState.value
-                            val on = vs != VoiceState.IDLE
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when (vs) {
-                                            VoiceState.IDLE, VoiceState.TRANSCRIBING ->
-                                                MaterialTheme.colorScheme.surface
-                                            else -> MaterialTheme.colorScheme.primary
-                                        }
-                                    )
-                                    .clickable(enabled = vs != VoiceState.TRANSCRIBING) { cm.toggleConversation() },
-                                contentAlignment = Alignment.Center,
+                            FilledTonalIconButton(
+                                onClick = {
+                                    if (cm.microphoneGranted()) {
+                                        cm.startDictation(onDictated)
+                                    } else {
+                                        permissionFor = cm.currentSession.value
+                                        permission.launch(android.Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                enabled = cm.chatReady,
+                                modifier = Modifier.size(42.dp),
                             ) {
-                                if (vs == VoiceState.TRANSCRIBING) {
-                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(
-                                        Icons.Filled.Mic,
-                                        contentDescription =
-                                            if (on) "stop conversation" else "start conversation",
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (on) MaterialTheme.colorScheme.onPrimary
-                                               else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
+                                Icon(Icons.Filled.Mic, contentDescription = "Start dictation",
+                                    modifier = Modifier.size(20.dp))
                             }
                             Spacer(Modifier.width(6.dp))
                             // One circle, two states: stop while a turn runs, send when there is
@@ -433,7 +392,11 @@ internal fun ChatComposer(
                             val canSend = input.isNotBlank() ||
                                 attachments.isNotEmpty() || cm.draftFiles.isNotEmpty()
                             FilledIconButton(
-                                onClick = { if (canSend) onSend() else if (cm.busy.value) cm.cancel() },
+                                onClick = {
+                                    if (cm.voiceState.value == VoiceState.IDLE) {
+                                        if (canSend) onSend() else if (cm.busy.value) cm.cancel()
+                                    }
+                                },
                                 enabled = canSend || cm.busy.value,
                                 modifier = Modifier.size(42.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(
@@ -456,4 +419,65 @@ internal fun ChatComposer(
                         }
                     }
                 }
+}
+
+// While recording, the only destructive action discards this take. Nothing here
+// can dispatch a draft or cancel an ACP turn, including while the last clip drains.
+@Composable
+private fun DictationPanel(cm: ConnectionManager, recording: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
+    val started = remember { android.os.SystemClock.elapsedRealtime() }
+    var seconds by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(recording) {
+        while (recording) {
+            seconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000
+            delay(1000)
+        }
+    }
+    val preview = cm.voicePreview.value
+    if (preview.isNotBlank()) {
+        Text(
+            preview.takeLast(116), maxLines = 5, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (recording) {
+            LevelBar(cm.voiceLevel.value)
+            Text(
+                "Recording %d:%02d".format(seconds / 60, seconds % 60),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = cm::finishDictation, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Stop")
+            }
+        } else {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(
+                "Finishing transcript…", style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        IconButton(onClick = cm::discardDictation) {
+            Icon(Icons.Filled.Close, contentDescription = "Discard dictation")
+        }
+    }
+    Text(
+        "Review and edit before sending", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

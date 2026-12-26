@@ -98,7 +98,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 140
+excluded = 141
 
 | surface | android | desktop |
 |---|---|---|
@@ -203,7 +203,7 @@ excluded = 140
 | `listener.on_item` | yes: ConnectionManager.kt#override fun onItem | yes: src/corebridge.cpp#cb_on_item |
 | `listener.on_usage` | yes: ConnectionManager.kt#override fun onUsage | yes: src/corebridge.cpp#cb_on_usage |
 | `listener.on_run_ended` | yes: ConnectionManager.kt#override fun onRunEnded | yes: src/corebridge.cpp#cb_on_run_ended |
-| `listener.on_speak` | yes: ConnectionManager.kt#override fun onSpeak | excluded: `cb_on_speak` accepts and drops the chunk — the desktop has no TTS engine yet |
+| `listener.on_speak` | excluded: Android dictation leaves replies as text and intentionally ignores speech chunks | excluded: `cb_on_speak` accepts and drops the chunk — the desktop has no TTS engine yet |
 | `listener.on_config` | yes: ConnectionManager.kt#override fun onConfig | yes: src/corebridge.cpp#cb_on_config |
 | `listener.on_permission_request` | yes: ConnectionManager.kt#override fun onPermissionRequest | yes: src/corebridge.cpp#cb_on_permission |
 | `listener.on_session_touched` | yes: ConnectionManager.kt#override fun onSessionTouched | yes: src/corebridge.cpp#cb_on_session_touched |
@@ -365,7 +365,7 @@ excluded = 140
 | `ui.push-armed-owner` | excluded: the phone accepts a turn target only when it is a known session and the exact id it armed (validatedPushSession), so no sender-chosen roam label can become a destination | excluded: a single-client desktop announces live turns and never routes a push id to a wire, so no roam owner declaration is used |
 | `ui.roam-card-pin` | excluded: the core pins the saved card on every dial; the phone shows the computed fingerprint but has no pin-view or re-enroll UI, so the getter/enroll/clear calls have no consumer | yes: ui/ChatPage.qml#roamPinDialog + ui/ChatPage.qml#clearRoamCardPin + ui/main.qml#roamEndpointMenu |
 | `ui.goose-config` | yes: GooseConfigScreens.kt#fun GooseConfigScreen+ConnectionManager.kt#fun refreshGooseConfig | yes: ui/GooseConfigDialog.qml#function refreshGooseConfig()+src/manager.cpp#void Manager::refreshGooseConfig |
-| `ui.voice-conversation` | yes: Voice.kt#class VoiceLoop+ConnectionManager.kt#fun startConversation | excluded: desktop has no microphone capture, dictation intent or TTS engine; voice stays a phone-only surface and the C ABI slots remain no-ops |
+| `ui.voice-dictation` | yes: Voice.kt#class VoiceRecorder+ConnectionManager.kt#fun startDictation+ChatComposer.kt#fun DictationPanel | excluded: the desktop has no microphone capture or dictation intent in its C ABI |
 | `ui.chat-archive-restore` | yes: Drawer.kt#Icons.Filled.Unarchive | yes: ui/main.qml#Restore from archive+src/sessionlistmodel.cpp#ArchivedRole |
 | `ui.chat-drafts-per-session` | excluded: the phone keeps ONE composer draft on the ConnectionManager (only newChat clears it), so a line typed in one chat is still in the box after another is opened — the same gap the desktop closed on 2026-11-30, not a deliberate difference; closing it is a phone change | yes: ui/ChatPage.qml#property var draftText+ui/ChatPage.qml#draftFiles |
 | `ui.chat-keyboard-nav` | excluded: a touch-first client; the drawer has no cross-row key navigation, only Compose focus order within a screen | yes: ui/main.qml#function moveKeyboardRow+ui/ChatPage.qml#forceActiveFocus() |

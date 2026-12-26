@@ -126,17 +126,16 @@ internal class TurnWakeLock(
         }
     }
 
-    fun releaseSession(sessionId: String, reason: String, immediate: Boolean = false) {
+    fun releaseTurnOwners(sessionId: String, reason: String, immediate: Boolean = false) {
         synchronized(this) {
             val before = owners.size
-            owners.removeAll { wakeOwnerMatchesSession(it, sessionId) }
+            owners.removeAll { wakeOwnerMatchesSession(it, sessionId) && !wakeOwnerHasKind(it, "voice") }
             if (owners.size != before) log("wake: release session=$sessionId reason=$reason")
             settle(reason, immediate)
         }
     }
 
-    /** Release every owner except a protected kind. Barge-in cancels the ACP
-     *  turn but leaves the still-open microphone holding its bounded lock. */
+    /** Dictation has its own lifetime independent of the running turn. */
     fun releaseExceptKind(kind: String, reason: String, immediate: Boolean = false) {
         synchronized(this) {
             val before = owners.size

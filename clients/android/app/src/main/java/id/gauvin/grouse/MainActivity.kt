@@ -6,7 +6,6 @@ package id.gauvin.grouse
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -53,7 +52,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -181,20 +179,6 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
         val notifPerm = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()) {}
         LaunchedEffect(unlocked) { if (unlocked) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    }
-
-    // Ask for mic up front: push-to-talk needs it, and the assistant VoiceInteractionSession
-    // can't request runtime permissions itself — so the app must obtain it through the Activity.
-    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        // A silent denial left the mic button looking ready and every start
-        // failing inside AudioRecord. Say why once, and keep the button tappable.
-        if (!granted) cm.voicePermissionDenied()
-    }
-    LaunchedEffect(unlocked) {
-        if (unlocked && ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
-            micPerm.launch(Manifest.permission.RECORD_AUDIO)
-        }
     }
 
     val nav = rememberNavController()

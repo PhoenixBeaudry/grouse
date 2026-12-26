@@ -555,10 +555,6 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
                 listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset).encode()
         }
     }
-    // Leaving the chat closes the mic: conversation mode must not keep recording in the
-    // background (or after a navigate-away).
-    DisposableEffect(Unit) { onDispose { cm.stopConversation() } }
-
     // MULTI-select, and every pick APPENDS: three photos used to be three trips through a
     // single-select picker. The bound is ours, not the platform's — images ride the prompt
     // inline, so an unbounded pick is an unbounded prompt (gh #51).
@@ -666,7 +662,7 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
     // The transcript resolves the id against its own list, then clears it.
     var jumpTo by remember(sessionKey) { mutableStateOf<Long?>(null) }
     fun reallySend() {
-        if (cm.observing) return
+        if (cm.observing || cm.voiceState.value != VoiceState.IDLE) return
         // Sending is the reader asking to see the reply: follow it even if they had scrolled
         // up to re-read something first. (The desktop pins on send for the same reason.)
         follow = true
@@ -820,6 +816,7 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
                     cm = cm,
                     input = input,
                     onInputChange = { input = it },
+                    onDictated = { input = appendDictation(input, it) },
                     onShowComposer = { showComposer = true },
                     onShowModelSheet = { showModelSheet = true },
                     onSend = { doSend() },
