@@ -399,8 +399,11 @@ pub(crate) async fn load_request(
 ) -> Result<Value, AcpError> {
     let limit = load_timeout(tail.is_none());
     let mut params = session_load_params(&endpoint.wire_id(key), cwd, tail);
-    if intent == ReplayIntent::Attach {
+    if intent != ReplayIntent::Observe {
         params["_meta"]["gooseKeepAlive"] = Value::Bool(true);
+    }
+    if let ReplayIntent::Transfer(Some(token)) = intent {
+        params["_meta"]["gooseTakeControl"] = Value::String(token);
     }
     match tokio::time::timeout(limit, endpoint.request("session/load", params)).await
     {

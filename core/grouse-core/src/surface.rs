@@ -51,7 +51,7 @@ macro_rules! record_surface {
 use crate::attachments::{FileEvent, UploadedFile};
 use crate::fork::{
     AgentActivity, AgentTeam, AgentWorker, ComputeGpu, ComputeJob, ComputeSample, ComputeSnapshot,
-    ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal,
+    ForkListener, GoalCheckpoint, InterruptedRun, SessionControl, TimedGoal, ToolEffect,
 };
 use crate::{
     ActiveWork, AdvisorNote, Artifact, ConfigChoice, ConfigOption, Item, ItemKind,
@@ -469,14 +469,28 @@ record_surface!(
 );
 
 record_surface!(
+    SessionControl,
+    SESSION_CONTROL_FIELDS,
+    "session_control": mode, transfer_id
+);
+
+record_surface!(
+    ToolEffect,
+    TOOL_EFFECT_FIELDS,
+    "tool_effect": tool, call_id, state, job_id, worker_id
+);
+
+record_surface!(
     AgentTeam,
     AGENT_TEAM_FIELDS,
-    "agent_team": workers, activity, truncated, compute
+    "agent_team": workers, activity, truncated, compute, control, effects, worker_total, roster_truncated, activity_truncated
 );
 
 // The checker reads literal *_FIELDS arrays. These IDs are separate from the
 // shared CoreListener events because the opt-in listener has no C ABI slots.
 pub static FORK_LISTENER_FIELDS: &[&str] = &[
+    "fork_listener.on_control",
+    "fork_listener.on_withdrawn",
     "fork_listener.on_goal",
     "fork_listener.on_interrupted_run",
     "fork_listener.on_team",
@@ -502,6 +516,8 @@ macro_rules! guard_fork_listener {
 }
 
 guard_fork_listener! {
+    on_control(String, SessionControl);
+    on_withdrawn(String, Vec<String>);
     on_goal(String, Option<TimedGoal>);
     on_interrupted_run(String, Option<InterruptedRun>);
     on_team(String, Option<String>, Option<AgentTeam>, Option<String>);
@@ -613,6 +629,8 @@ pub fn all() -> Vec<&'static str> {
         COMPUTE_GPU_FIELDS,
         COMPUTE_JOB_FIELDS,
         COMPUTE_SNAPSHOT_FIELDS,
+        SESSION_CONTROL_FIELDS,
+        TOOL_EFFECT_FIELDS,
         AGENT_TEAM_FIELDS,
         FORK_LISTENER_FIELDS,
     ] {
@@ -678,8 +696,10 @@ mod tests {
             (COMPUTE_GPU_FIELDS, 5),
             (COMPUTE_JOB_FIELDS, 17),
             (COMPUTE_SNAPSHOT_FIELDS, 7),
-            (AGENT_TEAM_FIELDS, 4),
-            (FORK_LISTENER_FIELDS, 5),
+            (SESSION_CONTROL_FIELDS, 2),
+            (TOOL_EFFECT_FIELDS, 5),
+            (AGENT_TEAM_FIELDS, 9),
+            (FORK_LISTENER_FIELDS, 7),
         ];
         for (group, n) in groups {
             assert_eq!(group.len(), n, "{} changed size: {:?}", group.len(), group);

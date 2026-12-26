@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.grouse_core.AgentTeam
+import uniffi.grouse_core.SessionControl
 import uniffi.grouse_core.ComputeJob
 import uniffi.grouse_core.ComputeSnapshot
 
@@ -22,12 +23,26 @@ class ComputePanelTest {
     private val queued = job.copy(id = "wait", state = "queued", position = 2, startedAt = null)
     private val done = job.copy(id = "done", state = "succeeded", endedAt = 124)
     private val compute = ComputeSnapshot("Server", 1024, 512, 0, 0.1, null, listOf(job, queued, done))
-    private val team = AgentTeam(emptyList(), emptyList(), false, compute)
+    private val team = AgentTeam(
+        emptyList(), emptyList(), false, compute,
+        control = null, effects = emptyList(), workerTotal = 0uL, rosterTruncated = false, activityTruncated = false,
+    )
     private val stop = ComputeAction("chat", "run")
 
     private fun GooseSessionState.report(value: AgentTeam? = team, error: String? = null) {
         assertTrue(begin(query))
         receive(query, value, error)
+    }
+
+    @Test
+    fun observerCanInspectJobsButCannotCancelUntilTakingControl() {
+        val state = GooseSessionState()
+        state.report(team.copy(control = SessionControl("observer", "transfer")))
+        assertEquals(job.id, state.snapshot("chat")?.team?.compute?.jobs?.first()?.id)
+        assertFalse(state.beginCancel(stop))
+        assertNull(state.cancelling)
+        state.updateControl("chat", SessionControl("controller", null))
+        assertTrue(state.beginCancel(stop))
     }
 
     @Test

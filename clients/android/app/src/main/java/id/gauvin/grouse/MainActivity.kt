@@ -266,8 +266,11 @@ private fun MainApp(activity: FragmentActivity, cm: ConnectionManager, unlocked:
     // banner names the chat and offers to open it. Nothing pops over an unrelated chat.
     // Recipe parameters (raised from the catalog, not a chat) and requests with no
     // session id (older core) keep the old global-sheet behaviour.
-    val pendingPermissions = cm.permissions
-    val pendingElicitations = cm.elicitations
+    // A takeover can replay pending requests just before confirming control.
+    fun canAnswer(sessionId: String) = !cm.goose.observing(sessionId) &&
+        (sessionId.isBlank() || sessionId != cm.currentSession.value || cm.chatReady)
+    val pendingPermissions = cm.permissions.filterValues { canAnswer(it.sessionId) }
+    val pendingElicitations = cm.elicitations.filterValues { canAnswer(it.sessionId) }
     val onChatRoute = route == "chat"
     val shownSession = cm.currentSession.value.takeIf { onChatRoute }
     fun inlinePermission(p: PendingPermission) =

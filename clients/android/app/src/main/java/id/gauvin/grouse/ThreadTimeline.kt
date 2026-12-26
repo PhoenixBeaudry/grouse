@@ -128,12 +128,12 @@ fun ThreadTimelineScreen(cm: ConnectionManager, nav: NavController, label: Strin
                     FilledIconButton(
                         onClick = {
                             val text = draft.trim()
-                            if (text.isNotEmpty()) {
+                            if (text.isNotEmpty() && !cm.observing) {
                                 cm.send(text)
                                 draft = ""
                             }
                         },
-                        enabled = draft.isNotBlank(),
+                        enabled = draft.isNotBlank() && !cm.observing,
                         modifier = Modifier.size(44.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")

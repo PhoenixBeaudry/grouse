@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.grouse_core.AgentTeam
+import uniffi.grouse_core.SessionControl
 import uniffi.grouse_core.InterruptedRun
 import uniffi.grouse_core.TimedGoal
 
@@ -29,12 +30,25 @@ internal data class TeamSnapshot(
 
     // The roster is shared between workers. The activity feed is private to the selection.
     fun forWorker(id: String?): AgentTeam? =
-        if (id == query.workerId) team else team?.copy(activity = emptyList(), truncated = false)
+        if (id == query.workerId) team else team?.copy(activity = emptyList(), truncated = false, activityTruncated = false)
 }
 
 internal data class ComputeAction(val sessionId: String, val jobId: String)
 
+internal val SessionControl.canClaim get() = mode == "available" || (mode == "observer" && !transferId.isNullOrBlank())
+
 internal class GooseSessionState {
+    private val controls = mutableStateMapOf<String, SessionControl>()
+    private var controlChangedDuringPoll = false
+
+    fun control(sessionId: String?) = sessionId?.let { controls[it] }
+    fun observing(sessionId: String?) = control(sessionId)?.mode?.let { it != "controller" } ?: false
+
+    fun updateControl(sessionId: String, control: SessionControl) {
+        if (pending?.sessionId == sessionId) controlChangedDuringPoll = true
+        controls[sessionId] = control
+    }
+
     var cancelling by mutableStateOf<ComputeAction?>(null)
         private set
     var cancelError by mutableStateOf<String?>(null)
@@ -42,7 +56,7 @@ internal class GooseSessionState {
 
     fun beginCancel(action: ComputeAction): Boolean {
         val current = snapshot(action.sessionId) ?: return false
-        if (cancelling != null || current.error != null ||
+        if (observing(action.sessionId) || cancelling != null || current.error != null ||
             current.team?.compute?.jobs.orEmpty().none { it.id == action.jobId && it.activeJob() }) return false
         cancelling = action
         cancelError = null
@@ -96,6 +110,7 @@ internal class GooseSessionState {
 
     fun begin(query: TeamQuery): Boolean {
         if (pending != null) return false
+        controlChangedDuringPoll = false
         pending = query
         return true
     }
@@ -103,6 +118,8 @@ internal class GooseSessionState {
     fun receive(query: TeamQuery, team: AgentTeam?, error: String?) {
         if (pending != query) return
         pending = null
+        // A takeover notification on the live wire supersedes a poll sent before it.
+        if (!controlChangedDuringPoll) team?.control?.let { updateControl(query.sessionId, it) }
         val previous = snapshot(query.sessionId)
         snapshot = if (error != null && previous?.team != null) {
             previous.copy(error = error)
@@ -127,6 +144,7 @@ internal class GooseSessionState {
         if (snapshot?.query?.sessionId == sessionId) clearCancel()
         if (pending?.sessionId == sessionId) pending = null
         if (snapshot?.query?.sessionId == sessionId) snapshot = null
+        controls.remove(sessionId)
         goals.remove(sessionId)
         interruptions.remove(sessionId)
     }
@@ -134,6 +152,7 @@ internal class GooseSessionState {
     fun forgetMainServer() {
         if (snapshot?.query?.sessionId?.startsWith("roam:") == false) clearCancel()
         if (lastSteer?.first?.sessionId?.startsWith("roam:") == false) lastSteer = null
+        controls.keys.filterNot { it.startsWith("roam:") }.forEach { controls.remove(it) }
         goals.keys.filterNot { it.startsWith("roam:") }.forEach { goals.remove(it) }
         interruptions.keys.filterNot { it.startsWith("roam:") }.forEach { interruptions.remove(it) }
         if (pending?.sessionId?.startsWith("roam:") == false) pending = null

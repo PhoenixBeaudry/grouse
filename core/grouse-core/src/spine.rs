@@ -32,7 +32,7 @@
 //! defaults when no slice registered a listener), and unknown methods get a
 //! real JSON-RPC `-32601` error (desktop `serverRequest` fallback).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -304,10 +304,7 @@ struct ConnInner {
     on_ended: Mutex<Option<Arc<dyn Fn(Result<(), String>) + Send + Sync>>>,
     /// Pending `session/request_permission` responders, keyed by tool call id.
     /// The shared slot is also held by the global owner's answer/reject hooks.
-    permission: Mutex<HashMap<String, ParkedPermission>>,
-    /// The same ids in the global owner registry, so shutdown can unregister
-    /// them all (a dead wire must never keep a prompt the UI can answer).
-    permission_ids: Mutex<HashSet<String>>,
+    permission: Mutex<HashMap<String, (String, ParkedPermission)>>,
     request_scope: RequestScope,
 }
 
@@ -364,8 +361,7 @@ impl Conn {
                 on_config: Mutex::new(None),
                 on_ended: Mutex::new(None),
                 permission: Mutex::new(HashMap::new()),
-                permission_ids: Mutex::new(HashSet::new()),
-                request_scope: RequestScope::default(),
+                    request_scope: RequestScope::default(),
             }),
         });
         (conn, ready_rx)

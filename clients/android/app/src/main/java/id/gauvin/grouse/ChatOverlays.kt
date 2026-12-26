@@ -187,7 +187,7 @@ internal fun ChatOverlays(
         )
     }
 
-    if (showComposer) {
+    if (showComposer && !cm.observing) {
         ComposerSheet(cm,
             // Every tile closes the sheet first (ComposerSheet does it): each
             // opens a whole other app, and a sheet that covers the input hides
@@ -200,7 +200,7 @@ internal fun ChatOverlays(
         )
     }
 
-    if (showModelSheet) {
+    if (showModelSheet && !cm.observing) {
         ModelSheet(
             cm.config.value,
             cm.providerChoices(

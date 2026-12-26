@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.grouse_core.AgentActivity
 import uniffi.grouse_core.AgentTeam
+import uniffi.grouse_core.SessionControl
 import uniffi.grouse_core.InterruptedRun
 import uniffi.grouse_core.TimedGoal
 
@@ -21,7 +22,33 @@ class GooseSessionStateTest {
     private val beta = TeamQuery("chat", "beta")
     private val other = TeamQuery("roam:peer:chat", "alpha")
     private val activity = AgentActivity("1", "message", "Reviewing", "now", null, null)
-    private val team = AgentTeam(emptyList(), listOf(activity), true, null)
+    private val team = AgentTeam(
+        emptyList(), listOf(activity), true, null,
+        control = null, effects = emptyList(), workerTotal = 0uL, rosterTruncated = false, activityTruncated = false,
+    )
+
+    @Test
+    fun liveControlOverridesOlderPollAndStaysScopedToOneChat() {
+        val state = GooseSessionState()
+        val observer = SessionControl("observer", "handoff")
+        assertTrue(state.begin(alpha))
+        state.updateControl(alpha.sessionId, observer)
+        state.receive(alpha, team.copy(control = SessionControl("controller", null)), null)
+        assertTrue(state.observing(alpha.sessionId))
+        assertFalse(state.observing(other.sessionId))
+        assertTrue(observer.canClaim)
+        assertFalse(SessionControl("observer", null).canClaim)
+        assertTrue(SessionControl("available", null).canClaim)
+        assertTrue(state.begin(alpha))
+        state.receive(alpha, team.copy(control = SessionControl("controller", null)), null)
+        assertFalse(state.observing(alpha.sessionId))
+        state.updateControl(other.sessionId, observer)
+        state.forgetMainServer()
+        assertNull(state.control(alpha.sessionId))
+        assertTrue(state.observing(other.sessionId))
+        state.forget(other.sessionId)
+        assertFalse(state.observing(other.sessionId))
+    }
 
     @Test
     fun `choosing a duration edits an existing draft once without losing its objective`() {

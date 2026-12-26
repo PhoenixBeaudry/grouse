@@ -83,12 +83,9 @@ impl Conn {
     /// Release every parked decision registered by this connection.
     pub(crate) fn drop_permission_owners(&self) {
         self.inner.request_scope.close();
-        let ids: Vec<String> = self.inner.permission_ids.lock().iter().cloned().collect();
-        for id in ids {
+        for (id, _) in self.inner.permission.lock().drain() {
             unregister_permission_answer_owned(&id, "main");
         }
-        self.inner.permission_ids.lock().clear();
-        self.inner.permission.lock().clear();
     }
 
     /// Current connection status snapshot.

@@ -43,7 +43,7 @@ mod followed_run;
 mod fork;
 pub use fork::{
     AgentActivity, AgentTeam, AgentWorker, ComputeSample, ComputeGpu, ComputeJob, ComputeSnapshot,
-    ForkListener, GoalCheckpoint, InterruptedRun, TimedGoal,
+    ForkListener, GoalCheckpoint, InterruptedRun, SessionControl, TimedGoal, ToolEffect,
 };
 mod hidden;
 mod my_day;
@@ -2648,7 +2648,10 @@ impl Core {
         let Some(owner) = self.owner_for(&display) else {
             return;
         };
-        let params = json!({ "sessionId": owner.wire_id(&display) });
+        let mut params = json!({ "sessionId": owner.wire_id(&display) });
+        if let Some(run) = self.inner.state.lock().active_runs.get(&display) {
+            params["_meta"]["expectedRunId"] = json!(run);
+        }
         crate::roam::runtime().spawn(async move {
             let _ = owner.notify("session/cancel", params);
         });
@@ -5143,6 +5146,10 @@ impl Core {
     /// of download, for what was usually one new message — reported 2026-12-09 as
     /// "it puts me back months and replays from there, slowly".
     fn resync_current_session(&self, session_id: &str) {
+        self.resync_with_intent(session_id, crate::session::ReplayIntent::Observe);
+    }
+
+    fn resync_with_intent(&self, session_id: &str, intent: crate::session::ReplayIntent) {
         let Some(owner) = self.owner_for(session_id) else {
             return;
         };
@@ -5170,7 +5177,7 @@ impl Core {
                 &key,
                 &cwd,
                 crate::session::ReplayAsk::for_mode(false, true),
-                crate::session::ReplayIntent::Observe,
+                intent,
             )
             .await
             {
@@ -5689,6 +5696,10 @@ impl Core {
 
 impl crate::session::DispatchHost for Core {
     fn goose_metadata(&self, key: &str, goose: &Value) {
+        let conn = self.inner.conn.lock().clone();
+        if let Some(conn) = conn {
+            conn.withdraw_permissions(key, goose);
+        }
         let listener = self.inner.fork_listener.read().clone();
         if let Some(listener) = listener {
             fork::publish_metadata(listener.as_ref(), key, goose);

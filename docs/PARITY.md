@@ -98,7 +98,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 125
+excluded = 140
 
 | surface | android | desktop |
 |---|---|---|
@@ -312,6 +312,21 @@ excluded = 125
 | `compute_snapshot.pressure_pct` | yes: ComputePanel.kt#compute.pressurePct | excluded: Desktop does not subscribe to the optional compute monitor |
 | `compute_snapshot.gpu` | yes: ComputePanel.kt#compute.gpu | excluded: Desktop does not subscribe to the optional compute monitor |
 | `compute_snapshot.jobs` | yes: ComputePanel.kt#compute.jobs | excluded: Desktop does not subscribe to the optional compute monitor |
+| `session_control.mode` | yes: GooseSessionState.kt#mode == "available" | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `session_control.transfer_id` | yes: ConnectionManager.kt#control.transferId | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `tool_effect.tool` | yes: TeamPanel.kt#receipt.tool | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `tool_effect.state` | yes: TeamPanel.kt#receipt.state | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `tool_effect.call_id` | yes: TeamPanel.kt#receipt.callId | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `tool_effect.job_id` | yes: TeamPanel.kt#receipt.jobId | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `tool_effect.worker_id` | yes: TeamPanel.kt#receipt.workerId | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `agent_team.control` | yes: GooseSessionState.kt#team?.control | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `agent_team.effects` | yes: TeamPanel.kt#team?.effects | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `agent_team.worker_total` | yes: TeamPanel.kt#team.workerTotal | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `agent_team.roster_truncated` | yes: TeamPanel.kt#team.rosterTruncated | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `agent_team.activity_truncated` | yes: TeamPanel.kt#team.activityTruncated | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `fork_listener.on_control` | yes: ConnectionManager.kt#override fun onControl | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `fork_listener.on_withdrawn` | yes: ConnectionManager.kt#override fun onWithdrawn | excluded: Desktop does not subscribe to Android session controls or tool receipts |
+| `ui.take-control` | yes: ConnectionManager.kt#core.takeControl | excluded: Desktop does not subscribe to Android session controls or tool receipts |
 | `agent_team.compute` | yes: TeamPanel.kt#team?.compute | excluded: Desktop does not subscribe to the optional compute monitor |
 | `fork_listener.on_compute_cancel` | yes: ConnectionManager.kt#override fun onComputeCancel | excluded: Desktop does not subscribe to the optional compute monitor |
 | `ui.compute` | yes: GooseChat.kt#cm.cancelCompute + ComputePanel.kt#fun ComputePanel | excluded: Desktop does not subscribe to the optional compute monitor |

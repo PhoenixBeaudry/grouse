@@ -37,12 +37,13 @@ pub(crate) fn first_tail(suppress: bool, merge: bool) -> usize {
     }
 }
 
-/// An HTTP open transfers a running turn's stream, decisions and cancellation
-/// right to this connection. Background reads must leave the owner untouched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Attach may claim a free session. Only an explicit transfer carries a
+/// controller nonce, and passive replays never claim the session.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ReplayIntent {
     Attach,
     Observe,
+    Transfer(Option<String>),
 }
 
 /// What one `session/load` owes: the two paint gates and the size of the window

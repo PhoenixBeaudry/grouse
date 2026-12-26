@@ -798,18 +798,24 @@ internal interface UniffiCallbackInterfaceGrouseUnstableListenerMethod24 : com.s
     fun callback(`uniffiHandle`: Long,`method`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceForkListenerMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`goal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`control`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceForkListenerMethod1 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`interruption`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`ids`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceForkListenerMethod2 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`team`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`goal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceForkListenerMethod3 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`jobId`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`interruption`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceForkListenerMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`team`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceForkListenerMethod5 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`jobId`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceForkListenerMethod6 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFileSourceMethod0 : com.sun.jna.Callback {
@@ -1003,29 +1009,35 @@ internal open class UniffiVTableCallbackInterfaceGrouseUnstableListener(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onGoal", "onInterruptedRun", "onTeam", "onComputeCancel", "onWorkerControl")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onControl", "onWithdrawn", "onGoal", "onInterruptedRun", "onTeam", "onComputeCancel", "onWorkerControl")
 internal open class UniffiVTableCallbackInterfaceForkListener(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-    @JvmField internal var `onGoal`: UniffiCallbackInterfaceForkListenerMethod0? = null,
-    @JvmField internal var `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1? = null,
-    @JvmField internal var `onTeam`: UniffiCallbackInterfaceForkListenerMethod2? = null,
-    @JvmField internal var `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod3? = null,
-    @JvmField internal var `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod4? = null,
+    @JvmField internal var `onControl`: UniffiCallbackInterfaceForkListenerMethod0? = null,
+    @JvmField internal var `onWithdrawn`: UniffiCallbackInterfaceForkListenerMethod1? = null,
+    @JvmField internal var `onGoal`: UniffiCallbackInterfaceForkListenerMethod2? = null,
+    @JvmField internal var `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+    @JvmField internal var `onTeam`: UniffiCallbackInterfaceForkListenerMethod4? = null,
+    @JvmField internal var `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod5? = null,
+    @JvmField internal var `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod6? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
         `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-        `onGoal`: UniffiCallbackInterfaceForkListenerMethod0? = null,
-        `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1? = null,
-        `onTeam`: UniffiCallbackInterfaceForkListenerMethod2? = null,
-        `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod3? = null,
-        `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod4? = null,
-    ): UniffiVTableCallbackInterfaceForkListener(`uniffiFree`,`uniffiClone`,`onGoal`,`onInterruptedRun`,`onTeam`,`onComputeCancel`,`onWorkerControl`,), Structure.ByValue
+        `onControl`: UniffiCallbackInterfaceForkListenerMethod0? = null,
+        `onWithdrawn`: UniffiCallbackInterfaceForkListenerMethod1? = null,
+        `onGoal`: UniffiCallbackInterfaceForkListenerMethod2? = null,
+        `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod3? = null,
+        `onTeam`: UniffiCallbackInterfaceForkListenerMethod4? = null,
+        `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod5? = null,
+        `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod6? = null,
+    ): UniffiVTableCallbackInterfaceForkListener(`uniffiFree`,`uniffiClone`,`onControl`,`onWithdrawn`,`onGoal`,`onInterruptedRun`,`onTeam`,`onComputeCancel`,`onWorkerControl`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceForkListener) {
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
+        `onControl` = other.`onControl`
+        `onWithdrawn` = other.`onWithdrawn`
         `onGoal` = other.`onGoal`
         `onInterruptedRun` = other.`onInterruptedRun`
         `onTeam` = other.`onTeam`
@@ -1257,6 +1269,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_core_set_fork_listener(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_core_take_control(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_filesource_name(
     ): Int
     external fun uniffi_grouse_core_checksum_method_filesource_mime(
@@ -1465,6 +1479,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_grouse_core_checksum_method_grouseunstablelistener_on_error(
     ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_control(
+    ): Int
+    external fun uniffi_grouse_core_checksum_method_forklistener_on_withdrawn(
+    ): Int
     external fun uniffi_grouse_core_checksum_method_forklistener_on_goal(
     ): Int
     external fun uniffi_grouse_core_checksum_method_forklistener_on_interrupted_run(
@@ -1668,6 +1686,8 @@ internal object UniffiLib {
     external fun uniffi_grouse_core_fn_method_core_get_team(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_method_core_set_fork_listener(`ptr`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_grouse_core_fn_method_core_take_control(`ptr`: Long,`sessionId`: RustBuffer.ByValue,`transferId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_grouse_core_fn_clone_filesource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
@@ -2176,6 +2196,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_core_set_fork_listener() and 0xFFFF) != 25512) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_grouse_core_checksum_method_core_take_control() and 0xFFFF) != 20062) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_grouse_core_checksum_method_filesource_name() and 0xFFFF) != 47624) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2488,19 +2511,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_grouse_core_checksum_method_grouseunstablelistener_on_error() and 0xFFFF) != 48618) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_goal() and 0xFFFF) != 7479) {
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_control() and 0xFFFF) != 42405) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_interrupted_run() and 0xFFFF) != 55944) {
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_withdrawn() and 0xFFFF) != 4624) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_team() and 0xFFFF) != 28625) {
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_goal() and 0xFFFF) != 24093) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_compute_cancel() and 0xFFFF) != 60719) {
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_interrupted_run() and 0xFFFF) != 50688) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_worker_control() and 0xFFFF) != 35038) {
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_team() and 0xFFFF) != 14728) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_compute_cancel() and 0xFFFF) != 37132) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_grouse_core_checksum_method_forklistener_on_worker_control() and 0xFFFF) != 40692) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -3690,6 +3719,8 @@ public interface CoreInterface {
     fun `getTeam`(`sessionId`: kotlin.String, `workerId`: kotlin.String?)
     
     fun `setForkListener`(`listener`: ForkListener)
+    
+    fun `takeControl`(`sessionId`: kotlin.String, `transferId`: kotlin.String?)
     
     companion object
 }
@@ -5445,6 +5476,20 @@ open class Core: Disposable, AutoCloseable, CoreInterface
         it,
         
         FfiConverterTypeForkListener.lower(`listener`),_status)
+}
+    }
+    
+    
+
+    override fun `takeControl`(`sessionId`: kotlin.String, `transferId`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_grouse_core_fn_method_core_take_control(
+        it,
+        
+        FfiConverterString.lower(`sessionId`),
+        FfiConverterOptionalString.lower(`transferId`),_status)
 }
     }
     
@@ -7678,6 +7723,16 @@ data class AgentTeam (
     var `truncated`: kotlin.Boolean
     , 
     var `compute`: ComputeSnapshot?
+    , 
+    var `control`: SessionControl?
+    , 
+    var `effects`: List<ToolEffect>
+    , 
+    var `workerTotal`: kotlin.ULong
+    , 
+    var `rosterTruncated`: kotlin.Boolean
+    , 
+    var `activityTruncated`: kotlin.Boolean
     
 ){
     
@@ -7698,6 +7753,11 @@ public object FfiConverterTypeAgentTeam: FfiConverterRustBuffer<AgentTeam> {
             FfiConverterSequenceTypeAgentActivity.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeComputeSnapshot.read(buf),
+            FfiConverterOptionalTypeSessionControl.read(buf),
+            FfiConverterSequenceTypeToolEffect.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7705,7 +7765,12 @@ public object FfiConverterTypeAgentTeam: FfiConverterRustBuffer<AgentTeam> {
             FfiConverterSequenceTypeAgentWorker.allocationSize(value.`workers`) +
             FfiConverterSequenceTypeAgentActivity.allocationSize(value.`activity`) +
             FfiConverterBoolean.allocationSize(value.`truncated`) +
-            FfiConverterOptionalTypeComputeSnapshot.allocationSize(value.`compute`)
+            FfiConverterOptionalTypeComputeSnapshot.allocationSize(value.`compute`) +
+            FfiConverterOptionalTypeSessionControl.allocationSize(value.`control`) +
+            FfiConverterSequenceTypeToolEffect.allocationSize(value.`effects`) +
+            FfiConverterULong.allocationSize(value.`workerTotal`) +
+            FfiConverterBoolean.allocationSize(value.`rosterTruncated`) +
+            FfiConverterBoolean.allocationSize(value.`activityTruncated`)
     )
 
     override fun write(value: AgentTeam, buf: ByteBuffer) {
@@ -7713,6 +7778,11 @@ public object FfiConverterTypeAgentTeam: FfiConverterRustBuffer<AgentTeam> {
             FfiConverterSequenceTypeAgentActivity.write(value.`activity`, buf)
             FfiConverterBoolean.write(value.`truncated`, buf)
             FfiConverterOptionalTypeComputeSnapshot.write(value.`compute`, buf)
+            FfiConverterOptionalTypeSessionControl.write(value.`control`, buf)
+            FfiConverterSequenceTypeToolEffect.write(value.`effects`, buf)
+            FfiConverterULong.write(value.`workerTotal`, buf)
+            FfiConverterBoolean.write(value.`rosterTruncated`, buf)
+            FfiConverterBoolean.write(value.`activityTruncated`, buf)
     }
 }
 
@@ -9297,6 +9367,44 @@ public object FfiConverterTypeServerConfig: FfiConverterRustBuffer<ServerConfig>
 
 
 
+data class SessionControl (
+    var `mode`: kotlin.String
+    , 
+    var `transferId`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSessionControl: FfiConverterRustBuffer<SessionControl> {
+    override fun read(buf: ByteBuffer): SessionControl {
+        return SessionControl(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SessionControl) = (
+            FfiConverterString.allocationSize(value.`mode`) +
+            FfiConverterOptionalString.allocationSize(value.`transferId`)
+    )
+
+    override fun write(value: SessionControl, buf: ByteBuffer) {
+            FfiConverterString.write(value.`mode`, buf)
+            FfiConverterOptionalString.write(value.`transferId`, buf)
+    }
+}
+
+
+
 /**
  * Which connection owns a display session id (§3 of the 2026-11-22 audit).
  *
@@ -9925,6 +10033,59 @@ public object FfiConverterTypeToolCall: FfiConverterRustBuffer<ToolCall> {
             FfiConverterString.write(value.`thought`, buf)
             FfiConverterUInt.write(value.`seq`, buf)
             FfiConverterSequenceTypeSubagentStep.write(value.`steps`, buf)
+    }
+}
+
+
+
+data class ToolEffect (
+    var `tool`: kotlin.String
+    , 
+    var `callId`: kotlin.String
+    , 
+    var `state`: kotlin.String
+    , 
+    var `jobId`: kotlin.String?
+    , 
+    var `workerId`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeToolEffect: FfiConverterRustBuffer<ToolEffect> {
+    override fun read(buf: ByteBuffer): ToolEffect {
+        return ToolEffect(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ToolEffect) = (
+            FfiConverterString.allocationSize(value.`tool`) +
+            FfiConverterString.allocationSize(value.`callId`) +
+            FfiConverterString.allocationSize(value.`state`) +
+            FfiConverterOptionalString.allocationSize(value.`jobId`) +
+            FfiConverterOptionalString.allocationSize(value.`workerId`)
+    )
+
+    override fun write(value: ToolEffect, buf: ByteBuffer) {
+            FfiConverterString.write(value.`tool`, buf)
+            FfiConverterString.write(value.`callId`, buf)
+            FfiConverterString.write(value.`state`, buf)
+            FfiConverterOptionalString.write(value.`jobId`, buf)
+            FfiConverterOptionalString.write(value.`workerId`, buf)
     }
 }
 
@@ -11793,6 +11954,10 @@ public object FfiConverterTypeCoreListener: FfiConverterCallbackInterface<CoreLi
 
 public interface ForkListener {
     
+    fun `onControl`(`sessionId`: kotlin.String, `control`: SessionControl)
+    
+    fun `onWithdrawn`(`sessionId`: kotlin.String, `ids`: List<kotlin.String>)
+    
     fun `onGoal`(`sessionId`: kotlin.String, `goal`: TimedGoal?)
     
     fun `onInterruptedRun`(`sessionId`: kotlin.String, `interruption`: InterruptedRun?)
@@ -11813,7 +11978,33 @@ public interface ForkListener {
 
 // Put the implementation in an object so we don't pollute the top-level namespace
 internal object uniffiCallbackInterfaceForkListener {
-    internal object `onGoal`: UniffiCallbackInterfaceForkListenerMethod0 {
+    internal object `onControl`: UniffiCallbackInterfaceForkListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`control`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onControl`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterTypeSessionControl.lift(`control`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onWithdrawn`: UniffiCallbackInterfaceForkListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`ids`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onWithdrawn`(
+                    FfiConverterString.lift(`sessionId`),
+                    FfiConverterSequenceString.lift(`ids`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onGoal`: UniffiCallbackInterfaceForkListenerMethod2 {
         override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`goal`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -11826,7 +12017,7 @@ internal object uniffiCallbackInterfaceForkListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod1 {
+    internal object `onInterruptedRun`: UniffiCallbackInterfaceForkListenerMethod3 {
         override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`interruption`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -11839,7 +12030,7 @@ internal object uniffiCallbackInterfaceForkListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onTeam`: UniffiCallbackInterfaceForkListenerMethod2 {
+    internal object `onTeam`: UniffiCallbackInterfaceForkListenerMethod4 {
         override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`team`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -11854,7 +12045,7 @@ internal object uniffiCallbackInterfaceForkListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod3 {
+    internal object `onComputeCancel`: UniffiCallbackInterfaceForkListenerMethod5 {
         override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`jobId`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -11868,7 +12059,7 @@ internal object uniffiCallbackInterfaceForkListener {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
-    internal object `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod4 {
+    internal object `onWorkerControl`: UniffiCallbackInterfaceForkListenerMethod6 {
         override fun callback(`uniffiHandle`: Long,`sessionId`: RustBuffer.ByValue,`workerId`: RustBuffer.ByValue,`action`: RustBuffer.ByValue,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
             val uniffiObj = FfiConverterTypeForkListener.handleMap.get(uniffiHandle)
             val makeCall = { ->
@@ -11899,6 +12090,8 @@ internal object uniffiCallbackInterfaceForkListener {
     internal var vtable = UniffiVTableCallbackInterfaceForkListener.UniffiByValue(
         uniffiFree,
         uniffiClone,
+        `onControl`,
+        `onWithdrawn`,
         `onGoal`,
         `onInterruptedRun`,
         `onTeam`,
@@ -12716,6 +12909,38 @@ public object FfiConverterOptionalTypeSendExpect: FfiConverterRustBuffer<SendExp
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSessionControl: FfiConverterRustBuffer<SessionControl?> {
+    override fun read(buf: ByteBuffer): SessionControl? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSessionControl.read(buf)
+    }
+
+    override fun allocationSize(value: SessionControl?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSessionControl.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SessionControl?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSessionControl.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTimedGoal: FfiConverterRustBuffer<TimedGoal?> {
     override fun read(buf: ByteBuffer): TimedGoal? {
         if (buf.get().toInt() == 0) {
@@ -13326,6 +13551,34 @@ public object FfiConverterSequenceTypeToolCall: FfiConverterRustBuffer<List<Tool
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeToolCall.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeToolEffect: FfiConverterRustBuffer<List<ToolEffect>> {
+    override fun read(buf: ByteBuffer): List<ToolEffect> {
+        val len = buf.getInt()
+        return List<ToolEffect>(len) {
+            FfiConverterTypeToolEffect.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ToolEffect>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeToolEffect.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ToolEffect>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeToolEffect.write(it, buf)
         }
     }
 }

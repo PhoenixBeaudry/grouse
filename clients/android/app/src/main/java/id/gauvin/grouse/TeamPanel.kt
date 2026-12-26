@@ -114,6 +114,7 @@ internal fun TeamPanel(
     error: String? = null,
     onRefresh: () -> Unit = {},
     enabled: Boolean = true,
+    observing: Boolean = false,
     steerAcknowledgement: Int = 0,
     loadingActivity: Boolean = false,
 ) {
@@ -122,7 +123,13 @@ internal fun TeamPanel(
     var resourcesSelected by rememberSaveable(sessionId, compute != null) {
         mutableStateOf(compute != null && workers.isEmpty())
     }
-    val resources = compute != null && resourcesSelected
+    val receipts = team?.effects.orEmpty()
+    var receiptsSelected by rememberSaveable(sessionId, receipts.isEmpty()) {
+        mutableStateOf(workers.isEmpty() && compute == null && receipts.isNotEmpty())
+    }
+    val showReceipts = receiptsSelected && receipts.isNotEmpty()
+    val resources = compute != null && resourcesSelected && !showReceipts
+    val canControl = enabled && !observing && error == null
     val worker = workers.find { it.id == selectedWorkerId }
     val roster = rememberLazyListState()
     ModalBottomSheet(
@@ -173,14 +180,35 @@ internal fun TeamPanel(
                     )
                 }
             }
-            if (compute != null && selectedWorkerId == null) {
-                val jobs = compute.jobs.count { it.activeJob() }
-                TabRow(selectedTabIndex = if (resources) 1 else 0) {
-                    Tab(selected = !resources, onClick = { resourcesSelected = false }, text = { Text("Agents") })
+            if ((compute != null || receipts.isNotEmpty()) && selectedWorkerId == null) {
+                val tab = when {
+                    showReceipts -> if (compute == null) 1 else 2
+                    resources -> 1
+                    else -> 0
+                }
+                TabRow(selectedTabIndex = tab) {
                     Tab(
-                        selected = resources, onClick = { resourcesSelected = true },
-                        text = { Text(if (jobs == 0) "Resources" else "Resources ($jobs)") },
+                        selected = tab == 0,
+                        onClick = {
+                            resourcesSelected = false
+                            receiptsSelected = false
+                        },
+                        text = { Text("Agents") },
                     )
+                    if (compute != null) {
+                        val jobs = compute.jobs.count { it.activeJob() }
+                        Tab(
+                            selected = resources,
+                            onClick = {
+                                resourcesSelected = true
+                                receiptsSelected = false
+                            },
+                            text = { Text(if (jobs == 0) "Resources" else "Resources ($jobs)") },
+                        )
+                    }
+                    if (receipts.isNotEmpty()) {
+                        Tab(selected = showReceipts, onClick = { receiptsSelected = true }, text = { Text("Receipts") })
+                    }
                 }
             }
             when {
@@ -190,12 +218,34 @@ internal fun TeamPanel(
                 selectedWorkerId != null && worker == null -> EmptyTeamMessage("Agent unavailable. Return to all agents to choose another.")
                 worker != null -> key(worker.id) {
                     WorkerDetails(
-                        worker, team, enabled && error == null, onSelect, onSteer, onStop,
+                        worker, team, canControl, onSelect, onSteer, onStop,
                         steerAcknowledgement, loadingActivity,
                     )
                 }
+                showReceipts -> LazyColumn(
+                    contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Text("Recent tool calls", style = MaterialTheme.typography.titleMedium)
+                        Text("Check unknown outcomes before retrying.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(receipts) { receipt ->
+                        val owner = receipt.workerId?.let { id -> workers.find { it.id == id }?.title ?: id }
+                        SelectionContainer {
+                            Column {
+                                Text(
+                                    receipt.tool.runText() + " · " + receipt.state.runText(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(owner?.runText() ?: "Coordinator", style = MaterialTheme.typography.bodyMedium)
+                                Text("Call · " + receipt.callId.runText(), style = MaterialTheme.typography.bodySmall)
+                                receipt.jobId?.let { Text("Job · " + it.runText(), style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
+                    }
+                }
                 resources && compute != null -> ComputePanel(
-                    compute, workers, sessionId, enabled && error == null, cancellingJob, cancelError, onCancelJob,
+                    compute, workers, sessionId, canControl, cancellingJob, cancelError, onCancelJob,
                 )
                 workers.isEmpty() -> EmptyTeamMessage("Agents will appear here when Goose delegates work in this chat.")
                 else -> {
@@ -213,8 +263,11 @@ internal fun TeamPanel(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (team.truncated) {
-                            item { Text("Showing recent agents.", style = MaterialTheme.typography.bodySmall) }
+                        if (team.rosterTruncated || (team.truncated && !team.activityTruncated)) {
+                            val total = team.workerTotal
+                            val label = if (total > workers.size.toULong()) "Showing %d of %s agents.".format(workers.size, total)
+                                else "Showing recent agents."
+                            item { Text(label, style = MaterialTheme.typography.bodySmall) }
                         }
                         items(ordered, key = { it.id }) { agent ->
                             WorkerCard(agent, workers.find { it.id == agent.parentId }) { onSelect(agent.id) }
@@ -426,7 +479,7 @@ private fun ActivityFeed(team: AgentTeam) {
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Top),
         ) {
             items(team.activity.asReversed(), key = { it.id }) { ActivityRow(it) }
-            if (team.truncated) item {
+            if (team.activityTruncated || (team.truncated && !team.rosterTruncated)) item {
                 Text("Showing recent activity.", style = MaterialTheme.typography.bodySmall)
             }
         }

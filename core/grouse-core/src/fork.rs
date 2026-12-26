@@ -145,12 +145,39 @@ pub struct ComputeSnapshot {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionControl {
+    pub mode: String,
+    pub transfer_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolEffect {
+    pub tool: String,
+    pub call_id: String,
+    pub state: String,
+    pub job_id: Option<String>,
+    pub worker_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentTeam {
     pub workers: Vec<AgentWorker>,
     pub activity: Vec<AgentActivity>,
     pub truncated: bool,
     #[serde(default, deserialize_with = "optional_compute")]
     pub compute: Option<ComputeSnapshot>,
+    pub control: Option<SessionControl>,
+    #[serde(default)]
+    pub effects: Vec<ToolEffect>,
+    #[serde(default)]
+    pub worker_total: u64,
+    #[serde(default)]
+    pub roster_truncated: bool,
+    #[serde(default)]
+    pub activity_truncated: bool,
 }
 
 // An incompatible optional extension must not disable the agent roster.
@@ -163,6 +190,8 @@ fn optional_compute<'de, D: serde::Deserializer<'de>>(
 
 #[uniffi::export(callback_interface)]
 pub trait ForkListener: Send + Sync {
+    fn on_control(&self, session_id: String, control: SessionControl);
+    fn on_withdrawn(&self, session_id: String, ids: Vec<String>);
     fn on_goal(&self, session_id: String, goal: Option<TimedGoal>);
     fn on_interrupted_run(&self, session_id: String, interruption: Option<InterruptedRun>);
     /// A missing team without an error indicates a server without session/team.
@@ -185,6 +214,16 @@ pub trait ForkListener: Send + Sync {
 
 pub(crate) fn publish_metadata(listener: &dyn ForkListener, key: &str, goose: &Value) {
     // Notifications are patches. Only an explicit null clears a previously known value.
+    if let Some(value) = goose.get("control") {
+        if let Ok(control) = SessionControl::deserialize(value) {
+            listener.on_control(key.to_owned(), control);
+        }
+    }
+    if let Some(value) = goose.get("withdrawnApprovalIds") {
+        if let Ok(ids) = Vec::<String>::deserialize(value) {
+            listener.on_withdrawn(key.to_owned(), ids);
+        }
+    }
     if let Some(value) = goose.get("goal") {
         if let Ok(goal) = Option::<TimedGoal>::deserialize(value) {
             listener.on_goal(key.to_owned(), goal);
@@ -247,6 +286,11 @@ impl Core {
     ) {
         // Capture the owner now. A queued control must never follow a switch to a new host.
         let owner = self.owner_for(&id);
+        if method != TEAM {
+            if let Some(run) = self.inner.state.lock().active_runs.get(&id) {
+                params["expectedRunId"] = json!(run);
+            }
+        }
         let core = self.clone();
         crate::roam::runtime().spawn(async move {
             let Some(owner) = owner else {
@@ -272,6 +316,12 @@ impl Core {
 impl Core {
     pub fn set_fork_listener(&self, listener: Box<dyn ForkListener>) {
         *self.inner.fork_listener.write() = Some(Arc::from(listener));
+    }
+
+    pub fn take_control(&self, session_id: String, transfer_id: Option<String>) {
+        if self.inner.hub.is_displayed(&session_id) {
+            self.resync_with_intent(&session_id, session::ReplayIntent::Transfer(transfer_id));
+        }
     }
 
     pub fn get_team(&self, session_id: String, worker_id: Option<String>) {
@@ -429,6 +479,12 @@ mod tests {
     struct Recorder(parking_lot::Mutex<Vec<Value>>);
 
     impl ForkListener for Recorder {
+        fn on_control(&self, id: String, control: SessionControl) {
+            self.0.lock().push(json!([id, control]));
+        }
+        fn on_withdrawn(&self, id: String, ids: Vec<String>) {
+            self.0.lock().push(json!([id, ids]));
+        }
         fn on_goal(&self, id: String, goal: Option<TimedGoal>) {
             self.0.lock().push(json!([id, goal]));
         }
@@ -444,6 +500,29 @@ mod tests {
         fn on_worker_control(&self, _: String, _: String, _: String, _: Option<String>) {
             unreachable!()
         }
+    }
+
+    #[test]
+    fn control_and_withdrawals_keep_the_display_key_and_stay_out_of_unrelated_patches() {
+        let recorder = Recorder::default();
+        let control = json!({"mode":"observer","transferId":"nonce"});
+        let key = "roam:office:session";
+        publish_metadata(&recorder, key, &json!({"control":control}));
+        publish_metadata(&recorder, key, &json!({"activeRunId":null}));
+        publish_metadata(&recorder, key, &json!({"withdrawnApprovalIds":["tool"]}));
+        assert_eq!(
+            *recorder.0.lock(),
+            [json!([key, control]), json!([key, ["tool"]])]
+        );
+        let data = json!({"workers":[],"activity":[],"truncated":true,"control":control,
+        "workerTotal":21,"rosterTruncated":true, "effects":[
+            {"tool":"shell","callId":"c","jobId":"j","state":"running"}
+        ]});
+        let team = parse_team(Ok(data)).unwrap().unwrap();
+        assert_eq!(team.control.unwrap().transfer_id.as_deref(), Some("nonce"));
+        assert_eq!(team.worker_total, 21);
+        assert!(team.roster_truncated && !team.activity_truncated);
+        assert_eq!(team.effects[0].job_id.as_deref(), Some("j"));
     }
 
     #[test]

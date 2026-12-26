@@ -788,14 +788,17 @@ hard daily cap is not a level: it is a stop-loss, and a test pins that it never 
 
 Install an optional `ForkListener` once with `Core.set_fork_listener` before connecting.
 It is separate from the existing ABI 32 callback table. The optional C entry points
-`grouse_set_fork_listener`, `grouse_get_team`, `grouse_control_worker` and `grouse_cancel_compute` mirror the
+`grouse_set_fork_listener`, `grouse_take_control`, `grouse_get_team`, `grouse_control_worker` and `grouse_cancel_compute` mirror the
 UniFFI intents. The C subscription emits a borrowed JSON event with an `event` name
 and `sessionId` on the worker thread.
 
 | Intent or event | Semantics |
 |---|---|
+| `on_control(session_id, control)` | `controller` may send and stop. `observer` and `available` pause the local queue and disable decisions. A fresh snapshot or live update supersedes earlier team requests. |
+| `take_control(session_id, transfer_id?)` | Reload the displayed session on its current connection after the user asks to take over. Pass the current observer token in `_meta.gooseTakeControl`. An available session needs no token. Background reloads never pass a token. |
+| `on_withdrawn(session_id, ids)` | Dismiss expired tool approvals for this session. A transfer also retires the previous controller's pending permission responders. |
 | `get_team(session_id, worker_id?)` | Query `_goose/unstable/session/team` on the displayed session's owner. A selection requests its bounded activity feed. |
-| `on_team(session_id, worker_id?, team?, error?)` | A successful snapshot includes workers, activity and the truncation flag. Optional `compute` reports host totals and the jobs of this session and its descendants. Missing or malformed telemetry leaves the roster available. Two null result fields mean method unavailable. Errors remain distinguishable from an empty team. |
+| `on_team(session_id, worker_id?, team?, error?)` | A successful snapshot includes workers, activity and the truncation flag. Newer servers also report control, tool receipts, worker totals and separate roster and activity truncation flags. Optional `compute` reports host totals and the jobs of this session and its descendants. Missing or malformed telemetry leaves the roster available. Two null result fields mean method unavailable. Errors remain distinguishable from an empty team. |
 | `control_worker(session_id, worker_id, action, instruction?)` | Send `steer` with nonblank text or `cancel` without text to `_goose/unstable/session/team/control`. The server checks membership and allowed actions. |
 | `on_worker_control(session_id, worker_id, action, error?)` | A null error acknowledges the request. Refresh the server snapshot to see the outcome. |
 | `cancel_compute(session_id, job_id)` | Send `{sessionId, jobId}` to `_goose/unstable/session/compute/cancel` on the displayed session's owner. The server validates ownership. |
@@ -803,6 +806,8 @@ and `sessionId` on the worker thread.
 | `on_goal(session_id, goal?)` and `on_interrupted_run(session_id, interruption?)` | The load snapshot and live session updates carry `_meta.goose` state. An absent field in a patch preserves existing state. An explicit null clears it. |
 
 Interactive HTTP prompts and foreground loads opt into `_meta.gooseKeepAlive`.
+When a run is known, Stop includes `_meta.expectedRunId`. Worker and compute
+controls include `expectedRunId` alongside their session and target identifiers.
 Use normal session prompts for goal commands. The server owns the timer, subagents,
 model selection, compaction and restart diagnosis. Elicitation metadata is projected
 into the native form with the question, requester, suggested choices and remaining

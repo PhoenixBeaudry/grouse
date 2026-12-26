@@ -28,6 +28,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import uniffi.grouse_core.ActiveWork
 import uniffi.grouse_core.AgentTeam
+import uniffi.grouse_core.SessionControl
 import uniffi.grouse_core.ForkListener
 import uniffi.grouse_core.InterruptedRun
 import uniffi.grouse_core.TimedGoal
@@ -352,6 +353,10 @@ class ConnectionManager private constructor(context: Context) {
     /** Pop the oldest prompt belonging to `sessionId`, leaving other chats' entries queued in
      *  order. `null` matches the no-session case (a send typed before any chat was bound). */
     private fun dequeueFor(sessionId: String?): PendingSend? {
+        if (goose.observing(sessionId)) {
+            sessionId?.let(::holdQueueForReview)
+            return null
+        }
         val i = pendingSends.indexOfFirst { it.canDrainInto(sessionId) }
         if (i < 0) return null
         val p = pendingSends.removeAt(i)
@@ -364,6 +369,7 @@ class ConnectionManager private constructor(context: Context) {
     }
 
     internal fun sendHeld(id: Long) {
+        if (observing) return
         val sid = currentSession.value ?: return
         if (!permitted(AgentIntent.SEND) || !chatReady || busy.value ||
             core.activeSessionId() != sid || core.turnInFlight(sid)) return
@@ -837,7 +843,28 @@ class ConnectionManager private constructor(context: Context) {
             }
 
             override fun onTeam(sessionId: String, workerId: String?, team: AgentTeam?, error: String?) {
-                main.post { goose.receive(TeamQuery(sessionId, workerId), team, error) }
+                main.post {
+                    val wasObserver = goose.observing(sessionId)
+                    goose.receive(TeamQuery(sessionId, workerId), team, error)
+                    if (!wasObserver && goose.observing(sessionId)) yieldControl(sessionId)
+                }
+            }
+
+            override fun onControl(sessionId: String, control: SessionControl) {
+                main.post {
+                    goose.updateControl(sessionId, control)
+                    if (goose.observing(sessionId)) yieldControl(sessionId)
+                    if (currentSession.value == sessionId) goose.refreshTeam()
+                }
+            }
+
+            override fun onWithdrawn(sessionId: String, ids: List<String>) {
+                main.post {
+                    ids.forEach { id ->
+                        if (permissions[id]?.sessionId == sessionId) permissions.remove(id)
+                        if (elicitations[id]?.sessionId == sessionId) removeElicitation(id)
+                    }
+                }
             }
 
             override fun onComputeCancel(sessionId: String, jobId: String, error: String?) {
@@ -1015,6 +1042,19 @@ class ConnectionManager private constructor(context: Context) {
     internal val chatReady get() = currentSession.value != null && wireUpForCurrentChat &&
         !openPending.value && openFailed.value == null && !replayActive.value
 
+    internal val observing get() = goose.observing(currentSession.value)
+
+    private fun yieldControl(sessionId: String) {
+        holdQueueForReview(sessionId)
+        clearRunRequests(sessionId)
+    }
+
+    internal fun takeControl(sessionId: String, control: SessionControl) {
+        if (!permitted(AgentIntent.SEND) || !chatReady || sessionId != currentSession.value ||
+            core.activeSessionId() != sessionId || !control.canClaim || goose.control(sessionId) != control) return
+        core.takeControl(sessionId, control.transferId)
+    }
+
     internal fun requestTeam(query: TeamQuery): Boolean {
         if (!permitted(AgentIntent.RELOAD) || !chatReady || currentSession.value != query.sessionId ||
             !goose.begin(query)) return false
@@ -1023,12 +1063,14 @@ class ConnectionManager private constructor(context: Context) {
     }
 
     internal fun cancelCompute(sessionId: String, jobId: String) {
+        if (observing) return
         if (!permitted(AgentIntent.SEND) || !chatReady || currentSession.value != sessionId ||
             core.activeSessionId() != sessionId || !goose.beginCancel(ComputeAction(sessionId, jobId))) return
         core.cancelCompute(sessionId, jobId)
     }
 
     internal fun controlWorker(sessionId: String, workerId: String, instruction: String?) {
+        if (observing) return
         if (!permitted(AgentIntent.SEND) || !chatReady || sessionId != currentSession.value ||
             teamSnapshot?.error != null || instruction?.isBlank() == true) return
         val action = if (instruction == null) "cancel" else "steer"
@@ -1036,6 +1078,7 @@ class ConnectionManager private constructor(context: Context) {
     }
 
     internal fun goalCommand(sessionId: String, command: String) {
+        if (observing) return
         if (!chatReady || sessionId != currentSession.value || !permitted(AgentIntent.SEND) ||
             core.activeSessionId() != sessionId) return
         if (command == "/goal pause") {
@@ -2145,6 +2188,7 @@ class ConnectionManager private constructor(context: Context) {
     ) {
         if (!permitted(AgentIntent.ANSWER_ELICITATION)) return
         val pending = elicitations[requestId] ?: return
+        if (goose.observing(pending.sessionId)) return
         removeElicitation(requestId)
         if (pending.expired(android.os.SystemClock.elapsedRealtime())) return
         io {
@@ -3121,11 +3165,13 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
     }
 
     fun setOption(configId: String, value: String) {
+        if (observing) return
         store.saveOption(configId, value)
         core.setConfigOption(configId, value)
     }
 
     fun send(text: String, images: List<ImageBlock> = emptyList(), files: List<FileBlock> = emptyList()) {
+        if (observing) return
         if (!permitted(AgentIntent.SEND)) return
         // The core echoes the prompt into the transcript itself: the wire carries
         // no user_message_chunk for our own send, so the core keeps its own copy
@@ -3205,6 +3251,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
     /** Build a Prompt and hand it to the core. The core rejects a send whose `expect` session
      *  mismatches its bound session — silently, so the mismatch is surfaced here instead. */
     private fun sendPromptBlocks(text: String, images: List<ImageBlock>, files: List<FileBlock> = emptyList(), expect: String?) {
+        if (goose.observing(expect ?: currentSession.value)) return
         // Last funnel before core.sendPrompt: covers queued drains, /clear and /compact too.
         if (!permitted(AgentIntent.SEND)) return
         noteApp("app: send expect=$expect current=${currentSession.value}")
@@ -3302,6 +3349,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
      * one outcome this queue exists to prevent.
      */
     fun steerQueued(id: Long) {
+        if (observing) return
         if (!permitted(AgentIntent.SEND)) return
         val sid = currentSession.value ?: return
         val run = activeRunId ?: return
@@ -3680,6 +3728,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
 
     /** Cancel the ACP turn without changing conversation mode (used by barge-in). */
     private fun cancelCoreTurn() {
+        if (observing) return
         core.cancel()
         // Barge-in reaches here with the mic still open: never release the voice
         // owner along with the turn owners. A full Stop has already left voice
@@ -3859,6 +3908,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
 
     /** Compact the conversation history to reclaim context (goose /compact command). */
     fun compact() {
+        if (observing) return
         if (!permitted(AgentIntent.SEND) || !chatReady || busy.value || compacting.value) return
         busy.value = true
         compacting.value = true   // client-initiated: don't wait for the server's own status echo
@@ -3935,7 +3985,8 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
      *  keeps the sheet queue in step with the core's own registry. */
     fun answerPermission(requestId: String, optionId: String?) {
         if (!permitted(AgentIntent.ANSWER_PERMISSION)) return
-        if (requestId !in permissions) return
+        val pending = permissions[requestId] ?: return
+        if (goose.observing(pending.sessionId)) return
         core.respondPermission(requestId,
             if (optionId != null) PermissionOutcome.Selected(optionId) else PermissionOutcome.Cancelled)
         permissions.takeRequest(requestId)
@@ -4126,7 +4177,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
             // `_meta.projectId` now — grouse#5 P0 — not a post-Ready call.)
             pendingClearOnReady?.let { target ->
                 pendingClearOnReady = null
-                if (target == sid) {
+                if (target == sid && !observing) {
                     discardRepaint()
                     messages.clear()          // the replay we just took is about to be void
                     core.sendPrompt(Prompt(listOf(PromptBlock.Text("/clear"))), SendExpect(sid))
@@ -4881,7 +4932,7 @@ private fun decisionFrom(el: kotlinx.serialization.json.JsonElement?): Decision?
         // Persist the true current values so re-apply on reconnect can't drift.
         config.value.forEach { if (it.currentValue.isNotBlank()) store.saveOption(it.id, it.currentValue) }
         // Re-apply persisted picks once per connection (provider first for the model cascade).
-        if (!desiredApplied) {
+        if (!observing && !desiredApplied) {
             desiredApplied = true
             val saved = store.savedOptions(optionIds)
             if (saved.isNotEmpty()) {

@@ -65,7 +65,7 @@ internal fun TeamWorkspace(cm: ConnectionManager, open: Boolean, onDismiss: () -
     val query = TeamQuery(sid, selected)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val ready = cm.chatReady
-    val busy = cm.busy.value
+    val busy = cm.busy.value || cm.observing
     val snapshot = cm.teamSnapshot
     val unsupported = snapshot?.unsupported == true
     LaunchedEffect(lifecycle, ready, query, busy, open, goose.refresh, unsupported) {
@@ -110,6 +110,7 @@ internal fun TeamWorkspace(cm: ConnectionManager, open: Boolean, onDismiss: () -
             error = if (ready) snapshot?.error else "Waiting to reconnect. Showing the last known activity.",
             onRefresh = goose::refreshTeam,
             enabled = ready,
+            observing = cm.observing,
             steerAcknowledgement = goose.steerAcknowledgement(query),
             loadingActivity = selected != null && snapshot?.query?.workerId != selected &&
                 snapshot?.error == null && ready,
@@ -123,6 +124,31 @@ internal fun GoalAndRecovery(cm: ConnectionManager, draftEmpty: Boolean, onDraft
     val goal = cm.goose.goal(sid)
     val interruption = cm.goose.interruption(sid)
     key(sid) {
+        val control = cm.goose.control(sid)
+        if (control != null && cm.observing) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            control.mode == "available" -> "View only. Control is available."
+                            control.canClaim -> "View only. Another device has control."
+                            else -> "View only until this run ends."
+                        },
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (control.canClaim) {
+                        TextButton(enabled = cm.chatReady, onClick = { cm.takeControl(sid, control) }) {
+                            Text("Take control")
+                        }
+                    }
+                }
+            }
+        }
         if (interruption != null && !cm.busy.value) {
             var showDetails by rememberSaveable(interruption.runId) { mutableStateOf(false) }
             if (showDetails) {
@@ -160,7 +186,7 @@ internal fun GoalAndRecovery(cm: ConnectionManager, draftEmpty: Boolean, onDraft
                         if (cm.queuedCount.value > 0) {
                             Text("Review queued messages before restarting.", style = MaterialTheme.typography.bodySmall)
                         }
-                        if (draftEmpty && (goal == null || goal.status == "completed")) {
+                        if (!cm.observing && draftEmpty && (goal == null || goal.status == "completed")) {
                             TextButton(
                                 onClick = {
                                     onDraft("Review the saved progress and current files. Continue unfinished work. " +
@@ -182,7 +208,7 @@ internal fun GoalAndRecovery(cm: ConnectionManager, draftEmpty: Boolean, onDraft
                 busy = cm.busy.value,
                 onPause = { cm.goalCommand(sid, "/goal pause") },
                 onCommand = { cm.goalCommand(sid, it) },
-                enabled = cm.chatReady,
+                enabled = cm.chatReady && !cm.observing,
                 queuedCount = cm.queuedCount.value,
             )
         }

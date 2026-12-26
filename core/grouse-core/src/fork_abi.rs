@@ -3,7 +3,7 @@
 //! Optional symbols. No slots are added to the ABI 32 listener table.
 
 use super::*;
-use crate::{AgentTeam, ForkListener, InterruptedRun, TimedGoal};
+use crate::{AgentTeam, ForkListener, InterruptedRun, SessionControl, TimedGoal};
 use serde_json::{json, Value};
 
 type Callback = extern "C" fn(*mut c_void, *const c_char);
@@ -23,6 +23,12 @@ impl Subscriber {
 }
 
 impl ForkListener for Subscriber {
+    fn on_control(&self, session_id: String, control: SessionControl) {
+        self.emit(json!({"event":"control","sessionId":session_id,"control":control}));
+    }
+    fn on_withdrawn(&self, session_id: String, ids: Vec<String>) {
+        self.emit(json!({"event":"withdrawn","sessionId":session_id,"ids":ids}));
+    }
     fn on_goal(&self, session_id: String, goal: Option<TimedGoal>) {
         self.emit(json!({"event": "goal", "sessionId":session_id, "goal":goal}));
     }
@@ -62,6 +68,22 @@ pub extern "C" fn grouse_set_fork_listener(h: *mut c_void, callback: Callback, u
         handle(h)
             .core
             .set_fork_listener(Box::new(Subscriber { callback, user }))
+    }))
+    .ok();
+}
+
+#[no_mangle]
+pub extern "C" fn grouse_take_control(
+    h: *mut c_void,
+    session: *const c_char,
+    transfer: *const c_char,
+) {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        if let Some(session) = c_param(session) {
+            handle(h)
+                .core
+                .take_control(session.to_owned(), c_param(transfer).map(str::to_owned));
+        }
     }))
     .ok();
 }

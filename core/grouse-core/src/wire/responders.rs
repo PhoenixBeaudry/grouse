@@ -354,8 +354,7 @@ impl Conn {
         tool_call_id: &str,
         outcome: PermissionOutcome,
     ) -> Result<(), AcpError> {
-        self.inner.permission_ids.lock().remove(tool_call_id);
-        let cell = self
+        let (_, cell) = self
             .inner
             .permission
             .lock()
@@ -379,8 +378,30 @@ impl Conn {
         outcome: PermissionOutcome,
     ) -> Result<(), AcpError> {
         unregister_permission_answer_owned(tool_call_id, "main");
-        self.inner.permission_ids.lock().remove(tool_call_id);
         self.respond_permission_local(tool_call_id, outcome)
+    }
+
+    /// A later round or a transfer back to this device may reuse a call id.
+    /// Leave other chats and wires alone when retiring the old responder.
+    pub(crate) fn withdraw_permissions(&self, session: &str, goose: &Value) {
+        let lost = goose.pointer("/control/mode").and_then(Value::as_str) == Some("observer");
+        let ids = goose.get("withdrawnApprovalIds").and_then(Value::as_array);
+        if !lost && ids.is_none() {
+            return;
+        }
+        let mut parked = self.inner.permission.lock();
+        let retired = parked.extract_if(|id, (key, _)| {
+            key == session && (lost || ids.is_some_and(|ids| ids.iter().any(|v| v.as_str() == Some(id))))
+        }).collect::<Vec<_>>();
+        for (id, _) in &retired {
+            unregister_permission_answer_owned(id, "main");
+        }
+        drop(parked);
+        for (_, (_, cell)) in retired {
+            if let Some(responder) = cell.lock().take() {
+                let _ = responder.respond_with_error(Self::cancelled_error());
+            }
+        }
     }
 
     pub(crate) fn on_permission_request(
@@ -417,8 +438,7 @@ impl Conn {
         if !register_permission_answer_for(tool_call_id.clone(), "main", answer, Some(reject)) {
             return;
         }
-        self.inner.permission.lock().insert(tool_call_id.clone(), cell);
-        self.inner.permission_ids.lock().insert(tool_call_id);
+        self.inner.permission.lock().insert(tool_call_id, (display_id.clone(), cell));
         if self.inner.host.is_summarizer(&display_id) {
             self.inner.host.permission(&display_id, request);
         } else {

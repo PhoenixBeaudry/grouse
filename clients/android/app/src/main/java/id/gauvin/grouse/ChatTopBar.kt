@@ -403,7 +403,7 @@ internal fun ChatTopBar(
                                                         else MaterialTheme.colorScheme.outline)
                                         }
                                         TextButton(onClick = { cm.compact() },
-                                            enabled = cm.chatReady && !cm.busy.value && !cm.compacting.value) {
+                                            enabled = cm.chatReady && !cm.observing && !cm.busy.value && !cm.compacting.value) {
                                             Text(stringResource(R.string.compact))
                                         }
                                     }

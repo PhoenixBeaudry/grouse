@@ -666,6 +666,7 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
     // The transcript resolves the id against its own list, then clears it.
     var jumpTo by remember(sessionKey) { mutableStateOf<Long?>(null) }
     fun reallySend() {
+        if (cm.observing) return
         // Sending is the reader asking to see the reply: follow it even if they had scrolled
         // up to re-read something first. (The desktop pins on send for the same reason.)
         follow = true
@@ -685,6 +686,7 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
         cm.send(text, imgs, files)
     }
     fun doSend() {
+        if (cm.observing) return
         if (input.isBlank() && attachments.isEmpty() && cm.draftFiles.isEmpty()) return
         if (cm.teamSnapshot?.team != null) {
             timedGoalProblem(input, attachments.isNotEmpty() || cm.draftFiles.isNotEmpty())?.let {
@@ -814,7 +816,7 @@ fun ChatScreen(cm: ConnectionManager, nav: NavController, onOpenDrawer: () -> Un
                     jumpTo = jumpTo,
                     onJumped = { jumpTo = null },
                 )
-                ChatComposer(
+                if (!cm.observing) ChatComposer(
                     cm = cm,
                     input = input,
                     onInputChange = { input = it },
@@ -1747,7 +1749,7 @@ internal fun ComposerSheet(
             Spacer(Modifier.height(8.dp))
             // Compact conversation — was in the Tune panel; the + sheet is its home now.
             OutlinedButton(onClick = { cm.compact() },
-                enabled = cm.chatReady && !cm.busy.value && !cm.compacting.value,
+                enabled = cm.chatReady && !cm.observing && !cm.busy.value && !cm.compacting.value,
                 modifier = Modifier.fillMaxWidth()) {
                 if (cm.compacting.value) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
