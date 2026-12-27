@@ -98,7 +98,7 @@ the notification records and the roam card-pin getters are not macro-enumerated
 fields. It is still user-visible, so it is ratcheted here as free-form `ui.*` rows
 with the same evidence and exclusion rules as any other row.
 
-excluded = 141
+excluded = 142
 
 | surface | android | desktop |
 |---|---|---|
@@ -365,6 +365,7 @@ excluded = 141
 | `ui.push-armed-owner` | excluded: the phone accepts a turn target only when it is a known session and the exact id it armed (validatedPushSession), so no sender-chosen roam label can become a destination | excluded: a single-client desktop announces live turns and never routes a push id to a wire, so no roam owner declaration is used |
 | `ui.roam-card-pin` | excluded: the core pins the saved card on every dial; the phone shows the computed fingerprint but has no pin-view or re-enroll UI, so the getter/enroll/clear calls have no consumer | yes: ui/ChatPage.qml#roamPinDialog + ui/ChatPage.qml#clearRoamCardPin + ui/main.qml#roamEndpointMenu |
 | `ui.goose-config` | yes: GooseConfigScreens.kt#fun GooseConfigScreen+ConnectionManager.kt#fun refreshGooseConfig | yes: ui/GooseConfigDialog.qml#function refreshGooseConfig()+src/manager.cpp#void Manager::refreshGooseConfig |
+| `ui.skycam-clip` | yes: SkycamPlayer.kt#fun SkycamClip+Bubbles.kt#SkycamToolClips | excluded: the Qt client has no pinned Hydrogen media client or native clip player |
 | `ui.voice-dictation` | yes: Voice.kt#class VoiceRecorder+ConnectionManager.kt#fun startDictation+ChatComposer.kt#fun DictationPanel | excluded: the desktop has no microphone capture or dictation intent in its C ABI |
 | `ui.chat-archive-restore` | yes: Drawer.kt#Icons.Filled.Unarchive | yes: ui/main.qml#Restore from archive+src/sessionlistmodel.cpp#ArchivedRole |
 | `ui.chat-drafts-per-session` | excluded: the phone keeps ONE composer draft on the ConnectionManager (only newChat clears it), so a line typed in one chat is still in the box after another is opened — the same gap the desktop closed on 2026-11-30, not a deliberate difference; closing it is a phone change | yes: ui/ChatPage.qml#property var draftText+ui/ChatPage.qml#draftFiles |

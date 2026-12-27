@@ -131,11 +131,14 @@ fun MessageBubble(
     when (m.role) {
         "user" -> UserBubble(m)
         "thought" -> ThoughtBubble(m.text, live = live)
-        "tool" -> ToolChip(m, live = live)
+        "tool" -> Column {
+            ToolChip(m, live = live)
+            SkycamToolClips(listOf(m))
+        }
         "error" -> ErrorBubble(m.text)
         "chart" -> ChartView(m.text)
         "mcpapp" -> McpAppView(m, pinned, onPin, onUnpin)
-        else -> AssistantBubble(heldText ?: m.text, streaming, usage)
+        else -> AssistantBubble(heldText ?: m.text, m.images, streaming, usage)
     }
 }
 
@@ -493,7 +496,7 @@ internal fun settledParagraphEnd(text: String): Int {
 }
 
 @Composable
-internal fun Markdownish(text: String) {
+internal fun Markdownish(text: String, inlineSkycam: Boolean = false) {
     // Fenced blocks are split out before the library sees the text: 0.20.0's
     // Markdown has no code-block renderer slot, so per-token colouring cannot be
     // threaded through it (CodeBlockStyle colours the block as one run). Everything
@@ -509,10 +512,20 @@ internal fun Markdownish(text: String) {
                 // its settled paragraphs, so this split runs once per paragraph (and once
                 // per finalized message) rather than once per token.
                 is Segment.Code -> HighlightedCodeBlock(seg.code, seg.tag)
-                is Segment.Text ->
-                    RichText(modifier = Modifier.fillMaxWidth(), style = style) {
-                        Markdown(seg.text)
+                is Segment.Text -> {
+                    val media = remember(seg.text, inlineSkycam) {
+                        if (inlineSkycam) skycamMarkdown(seg.text) else null
                     }
+                    val body = media?.text ?: seg.text
+                    if (body.isNotBlank()) {
+                        RichText(modifier = Modifier.fillMaxWidth(), style = style) {
+                            Markdown(body)
+                        }
+                    }
+                    media?.clips?.forEach { (url, label) ->
+                        key(url) { SkycamClip(url, label) }
+                    }
+                }
             }
         }
     }
@@ -549,9 +562,6 @@ private fun Modifier.copyOnTap(text: String): Modifier {
 
 @Composable
 private fun UserBubble(m: ChatMessage) {
-    // Tap-to-expand: which image (by base64 payload) is fullscreen right now, if any.
-    var zoomed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    if (zoomed != null) FullscreenImage(zoomed!!) { zoomed = null }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.End) {
         Surface(
             color = MaterialTheme.colorScheme.primaryContainer,
@@ -560,30 +570,7 @@ private fun UserBubble(m: ChatMessage) {
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
             Column(Modifier.copyOnTap(m.text).padding(horizontal = 6.dp, vertical = 6.dp)) {
-                m.images.forEach { img ->
-                    val decoded by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-                        imageDecodeCache[img.dataB64], img.dataB64
-                    ) {
-                        // Decode off the main thread; never decode the same payload twice.
-                        if (value == null) {
-                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                cachedDecodeImage(img.dataB64)
-                            }
-                        }
-                    }
-                    val bmp = decoded
-                    if (bmp != null) Image(
-                        bitmap = bmp, contentDescription = "attached image",
-                        contentScale = ContentScale.Fit,
-                        // Tap expands to fullscreen. `clickable` consumes the gesture so the
-                        // bubble's copyOnTap does not also fire a "Copied" toast.
-                        modifier = Modifier.padding(bottom = if (m.text.isNotBlank()) 6.dp else 0.dp)
-                            .heightIn(max = 220.dp).clip(RoundedCornerShape(10.dp))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                            ) { zoomed = img.dataB64 })
-                }
+                MessageImages(m.images, m.text.isNotBlank())
                 // What rode this prompt, as cards: name, kind and size. Drawn
                 // above the text because a message that is nothing but an
                 // attachment should still read as something, and the bubble used
@@ -606,6 +593,31 @@ private fun UserBubble(m: ChatMessage) {
                     }
             }
         }
+    }
+}
+
+@Composable
+private fun MessageImages(images: List<ImageBlock>, hasText: Boolean) {
+    var zoomed by remember { mutableStateOf<String?>(null) }
+    zoomed?.let { FullscreenImage(it) { zoomed = null } }
+    images.forEach { img ->
+        val decoded by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+            imageDecodeCache[img.dataB64], img.dataB64
+        ) {
+            value = imageDecodeCache[img.dataB64] ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                cachedDecodeImage(img.dataB64)
+            }
+        }
+        val bmp = decoded
+        if (bmp != null) Image(
+            bitmap = bmp, contentDescription = "attached image",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.padding(bottom = if (hasText) 6.dp else 0.dp)
+                .heightIn(max = 220.dp).clip(RoundedCornerShape(10.dp))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { zoomed = img.dataB64 })
     }
 }
 
@@ -680,7 +692,12 @@ internal fun usageLine(u: AcpEvent.MessageUsage): String {
 }
 
 @Composable
-private fun AssistantBubble(text: String, streaming: Boolean = false, usage: AcpEvent.MessageUsage? = null) {
+private fun AssistantBubble(
+    text: String,
+    images: List<ImageBlock>,
+    streaming: Boolean,
+    usage: AcpEvent.MessageUsage?,
+) {
     // Stats used to sit permanently under the newest reply. They are diagnostics -- interesting
     // when you are asking "why was that slow", noise the rest of the time, and they moved the
     // conversation around as they appeared. Tapping the reply surfaces them; long-press selects
@@ -689,6 +706,7 @@ private fun AssistantBubble(text: String, streaming: Boolean = false, usage: Acp
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (images.isNotEmpty()) MessageImages(images, text.isNotBlank())
         Box {
             Box(
                 Modifier
@@ -708,10 +726,10 @@ private fun AssistantBubble(text: String, streaming: Boolean = false, usage: Acp
                     if (streaming) {
                         val cut = settledParagraphEnd(text)
                         Column {
-                            if (cut > 0) Markdownish(text.substring(0, cut))
+                            if (cut > 0) Markdownish(text.substring(0, cut), inlineSkycam = true)
                             if (cut < text.length) Text(text.substring(cut))
                         }
-                    } else Markdownish(text)
+                    } else Markdownish(text, inlineSkycam = true)
                 }
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -882,7 +900,14 @@ internal fun ToolChipGroup(items: List<ChatMessage>, live: Boolean = false, acti
                 }
             }
         }
+        SkycamToolClips(items)
     }
+}
+
+@Composable
+private fun SkycamToolClips(items: List<ChatMessage>) {
+    val urls = remember(items) { items.mapNotNull(::skycamToolUrl).distinct() }
+    urls.forEach { url -> key(url) { SkycamClip(url) } }
 }
 
 /** Tap to expand and see the tool's rawInput (command/args) — Desktop shows this inline; here it's

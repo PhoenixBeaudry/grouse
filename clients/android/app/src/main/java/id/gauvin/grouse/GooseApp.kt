@@ -11,6 +11,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 class GooseApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Android can kill a process without disposing the player.
+        cacheDir.resolve("skycam").listFiles()?.forEach { it.delete() }
         // NOT installed: `AndroidContext.installOnce(this)` broke roam behind a VPN
         // (0.3.56). See the note on AndroidContext before calling it again.
         val cm = ConnectionManager.get(this)
